@@ -1,0 +1,13 @@
+[
+ {
+  "task": "long_recall",
+  "ctx": 120000,
+  "ok": true,
+  "sec": 62.5,
+  "prompt_tokens": 94366,
+  "completion_tokens": 27,
+  "reasoning_chars": 32,
+  "expect": "needle recall at depth",
+  "got": "PURPLE-ELEPHANT-7731"
+ }
+]

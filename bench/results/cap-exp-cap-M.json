@@ -1,0 +1,82 @@
+[
+ {
+  "task": "zh_math",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.93,
+  "prompt_tokens": 87,
+  "completion_tokens": 93,
+  "reasoning_chars": 147,
+  "expect": "4.5 小时",
+  "got": "**4.5 小时**"
+ },
+ {
+  "task": "en_reason",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.83,
+  "prompt_tokens": 68,
+  "completion_tokens": 118,
+  "reasoning_chars": 117,
+  "expect": "60",
+  "got": "**60**  (120/80 = 1.5 h, 90/45 = 2 h → 210 km ÷ 3.5 h = 60 km/h)"
+ },
+ {
+  "task": "code_fix",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.54,
+  "prompt_tokens": 105,
+  "completion_tokens": 70,
+  "reasoning_chars": 51,
+  "expect": "b, a+b inside loop",
+  "got": "```python def fib(n):     a, b = 0, 1     for _ in range(n):         a, b = b, a + b     return a ```"
+ },
+ {
+  "task": "json_out",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.46,
+  "prompt_tokens": 80,
+  "completion_tokens": 54,
+  "reasoning_chars": 115,
+  "expect": "strict JSON",
+  "got": {
+   "name": "atlas-sync",
+   "version": "2.4.1",
+   "tags": [
+    "data",
+    "sync",
+    "stable"
+   ],
+   "active": true
+  }
+ },
+ {
+  "task": "tool_call",
+  "ctx": 0,
+  "ok": false,
+  "sec": 0.46,
+  "prompt_tokens": 237,
+  "completion_tokens": 35,
+  "reasoning_chars": 37,
+  "expect": "2 tool_calls",
+  "got": [
+   {
+    "name": "get_weather",
+    "args": "{\"city\":\"Tokyo\"}"
+   }
+  ]
+ },
+ {
+  "task": "long_recall",
+  "ctx": 120000,
+  "ok": true,
+  "sec": 41.4,
+  "prompt_tokens": 94366,
+  "completion_tokens": 29,
+  "reasoning_chars": 39,
+  "expect": "needle recall at depth",
+  "got": "PURPLE-ELEPHANT-7731"
+ }
+]

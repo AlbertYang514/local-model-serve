@@ -43,7 +43,7 @@ weights plus build.
 | Model | `Qwen/Qwen4-35B-A3B` (Apache-2.0) |
 | Build | `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF`, **Q2_K_XL** (3.00 bpw, 12.96 GB on GPU) |
 | N-gram table | `ngram/Qwen4-35B-A3B-ngram-BF16.gguf`, 40.96 GB, kept in system RAM |
-| Engine | [llama.cpp](https://github.com/ggml-org/llama.cpp), built as `1.1.1-dev`, CUDA sm_120 |
+| Engine | [llama.cpp](https://github.com/ggml-org/llama.cpp), commit `aace1f59`, built as `1.1.1-dev`, CUDA sm_120 |
 | Speculation | in-checkpoint MTP (`--spec-type draft-mtp`) |
 
 Other engines were evaluated and rejected with reasons in
@@ -105,7 +105,11 @@ knobs:
 | `API_KEY_FILE` | 600-mode file with the 64-hex key |
 
 The launcher prints the context size it settled on and caches it in
-`ctx.probe`; delete that file (or set `QWEN4_FORCE_PROBE=1`) to re-probe.
+`ctx.probe`; delete that file (or set `QWEN4_FORCE_PROBE=1`) to re-probe. The
+cache is fingerprinted over GPU UUID, model/engine file identity, KV types and
+speculation parameters, so changing any of those re-probes automatically. It also
+re-probes when current free VRAM is below the cached requirement plus
+`GPU_CACHE_HEADROOM_MIB`.
 
 ## Start and stop
 
@@ -166,12 +170,23 @@ SSH tunnel.
 Full tables and raw JSON: [`docs/performance.md`](docs/performance.md),
 [`bench/results/`](bench/results).
 
+**2026-12-08 continuation.** 128K context now coexists with MTP by reducing the
+draft KV cache and the main KV footprint. Measured decode: 119 / 101 / 87 / 69
+tok/s at 8K / 32K / 64K / ~106K prompt depth; short-context MTP reaches 121–159
+tok/s. 128K + MTP still misses the 100 tok/s target, and 128K without MTP remains
+~49 tok/s. The per-buffer VRAM breakdown is in
+[`docs/vram-breakdown.md`](docs/vram-breakdown.md).
+
 ## Limitations
 
-* **100 tok/s sustained decode was not reached** for neutral prompts (95–96).
-  Speculation gets to 110+, but then the context is capped at 64K.
-* **128K + MTP together does not fit** with default parameters. Whether it can be
-  made to fit is an open experiment: [`experiments/128k-mtp`](experiments/128k-mtp).
+* **100 tok/s sustained decode is workload- and depth-dependent.** It is met on
+  short context with MTP (121–159 tok/s) and at 32K (~101 tok/s), but not at 64K
+  (~87) or ~106K (~69). Without MTP, neutral short-context decode is 95–96.
+* **128K + MTP now loads** with a reduced draft cache and either Q4/Q4 main KV or
+  a smaller main ubatch. It is stable but decodes at ~67–69 tok/s. With default
+  parameters it still OOMs at the MTP compute buffer; see
+  [`experiments/128k-mtp`](experiments/128k-mtp) and
+  [`docs/vram-breakdown.md`](docs/vram-breakdown.md).
 * The card's minimum power limit equals its current limit (150 W), so no
   low-power tuning was possible.
 * CPU energy is not measurable without root; energy-per-token figures are estimates.

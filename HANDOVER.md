@@ -30,7 +30,9 @@ change here must be applied deliberately, and only after `model stop`.
 ## 2. What is actually running
 
 * Engine: llama.cpp built from the upstream master tarball on 2026-12-07,
-  `1.1.1-dev`, CUDA 13.0, sm_120. **No commit id** — a reproducibility gap.
+  `1.1.1-dev`, CUDA 13.0, sm_120. Source commit identified as
+  **`aace1f59402c58ada651eb08b736b2edaac597d0`** by SHA-256 matching three files;
+  tarball and binary hashes are in `third_party/README.md`.
 * Model: `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF`, `Q2_K_XL` split 1 of 2
   (sha256 prefix `a9664f034322c58aa2f2`), plus the shared BF16 n-gram table
   (`6088a9e6564395bd4e24`) symlinked as split 2 of 2.
@@ -57,22 +59,37 @@ change here must be applied deliberately, and only after `model stop`.
 * 1/2/4 concurrent clients → 102/105/109 tok/s aggregate (queued).
 * 60-request soak: zero failures, no VRAM or memory growth, cancellation-safe.
 
+**2026-12-08 continuation (same host, same card):**
+
+* 128K + MTP now loads with `--spec-draft-type-k/v q8_0
+  --spec-draft-n-ubatch 64` and main KV Q8-K/Q4-V (or Q4/Q4).
+* Sustained decode, 512 tokens: 119 / 101 / 87 / 69 tok/s at 8K / 32K / 64K /
+  ~106K prompt. No-MTP: 91 / 76 / 63 / 49.
+* Short-context MTP: 121–159 tok/s across Chinese, English, code and JSON.
+* MTP acceptance: 71–78% short context, ~50% at ~106K (n-max 2).
+* Per-buffer VRAM table: `docs/vram-breakdown.md`. 128K + MTP detail:
+  `experiments/128k-mtp/README.md`.
+* OpenCode v2.4.5 real-client test (chat, streaming, tool call, multi-turn):
+  `docs/opencode-compat.md`.
+
 ## 5. 128K + MTP — current state, honestly
 
-* With **default** parameters it does not fit: the MTP draft context fails to
-  allocate ~295 MiB of compute buffers at `-c 131072`.
-* This is **not proven to be fundamental**. Three levers remain untested:
-  `--spec-draft-type-k/v q8_0` (the draft cache is F16 today; halving it is the
-  biggest single win), `--spec-draft-n-ubatch 64/128/256` (shrinks draft compute
-  buffers), and `--spec-draft-cpu-moe` (draft experts to RAM — RAM is not the
-  constraint, peak usage was 9.6 of 64 GiB).
-* `experiments/128k-mtp/` holds the plan, the source findings (exact file:line
-  references) and `probe-ladder.sh` to re-run the ladder.
-* Missing measurement: the per-buffer VRAM breakdown. The engine logs it
-  (`src/llama-model.cpp:2154`, `src/llama-context.cpp:907`,
-  `src/llama-memory-recurrent.cpp:155`); it was not captured before the run was
-  stopped. Capture it first — the task that led here explicitly asked "which
-  component causes the OOM", and that question is still unanswered.
+* **Fit is solved, speed is not.** 128K + MTP loads with draft KV Q8_0/Q4_0,
+  `--spec-draft-n-ubatch 64`, and main KV Q8-K/Q4-V or Q4/Q4. It passes a 120K
+  recall test and serves a ~105K-token prompt.
+* Default parameters still OOM at the MTP compute buffer (294.63 MiB). A config
+  that leaves < ~500 MiB free loads but crashes on the first decode in the CUDA /
+  cuBLAS workspace allocation.
+* Measured ~106K decode: 67–69 tok/s with MTP (49 without). Short context with
+  MTP: 121–159 tok/s. 100 tok/s is met at <=32K, not at 64K/128K.
+* Main cause of the remaining gap: MTP acceptance (~50% on neutral prose). With
+  100% acceptance the same verifier pass would reach ~103 tok/s. n-max 2 is the
+  best long-context setting; n-max 1/3/4 were all slower.
+* `--spec-draft-cpu-moe` made no measurable difference for in-checkpoint MTP.
+* Mixed Q8-K/Q4-V has no compiled FA vector kernel and falls back to F16
+  conversion (`ggml/CMakeLists.txt:208`). An experimental build with
+  `q8_0-q4_0` added exists outside production; not yet validated for deployment.
+* Full component table: `docs/vram-breakdown.md`.
 
 ## 6. Tried and failed (with reasons)
 
@@ -90,13 +107,18 @@ change here must be applied deliberately, and only after `model stop`.
 
 ## 7. Next steps, most valuable first
 
-1. Capture the buffer breakdown at 128K+MTP (see §5). ~10 minutes of work.
-2. Draft KV → Q8_0, then draft ubatch 128/64. Re-run the ladder. If it loads at
-   131072, re-run the depth sweep and record the exact numbers.
-3. If still short, try `--spec-draft-cpu-moe` and measure the speed cost; a
-   PCIe-bound draft may still win if the draft only runs 3 tokens ahead.
-4. Only then consider: pinning the engine commit, enabling vision (needs engine
-   support for the Qwen4 vision tower), and a real OpenCode client test.
+1. Decide the 128K production profile with the owner. Candidate A keeps Q8-K/Q4-V
+   (~67.7 tok/s, no main-KV quality loss on K); candidate B uses Q4/Q4 (~69.3,
+   fastest, needs a quality check on the owner workloads); candidate C keeps
+   Q8/Q8 with ubatch 128 (~64.2, slowest prefill at ~1536 tok/s).
+2. If more speed is required, attack MTP acceptance or the verifier cost, not the
+   KV cache. Ideas: benchmark the `q8_0-q4_0` FA rebuild; try a better drafter;
+   evaluate IQ2_S (frees 1.1 GB but measured quality is lower) only with the
+   owner approval.
+3. Vision is still unsupported by this engine build. Do not trade text speed for
+   it.
+4. Long-run soak (>1 hour) and a second concurrent user on the GPU are still
+   untested.
 
 ## 8. How to test, deploy, roll back
 
@@ -135,9 +157,11 @@ The nginx side has its own backup directory from before the change; restore it a
 
 | Item | Target | Now |
 |---|---|---|
-| Neutral short-context decode | ≥ 100 tok/s | 95–96 (110+ only with MTP) |
-| 128K-context decode | ≥ 100 tok/s | ~46 |
-| 128K **and** MTP together | both | not yet achieved |
+| Neutral short-context decode | ≥ 100 tok/s | 121–159 with MTP; 95–96 without |
+| 32K-context decode | ≥ 100 tok/s | 101 (MTP) |
+| 64K-context decode | ≥ 100 tok/s | 87 (MTP) |
+| 128K-context decode | ≥ 100 tok/s | 69 (MTP), 49 (no MTP) |
+| 128K **and** MTP together | both | loads and serves; speed target missed |
 | Power sweep 90/120/150 W | three points | hardware minimum is 150 W |
 | CPU energy | measured | not readable without root |
 

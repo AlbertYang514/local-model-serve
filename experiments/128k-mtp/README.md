@@ -1,50 +1,99 @@
 # 128K context + MTP speculative decoding on a 16 GB card
 
-Status: **in progress — not concluded**. The earlier claim "128K and MTP cannot
-coexist" was made after testing *default* parameters only and is not proven.
+Status: **concluded for the current engine build (2026-12-08)**.
 
-## What was verified (source + CLI, this engine build)
+The original handover said "128K and MTP cannot coexist". That was true only for
+the default parameters. With a smaller draft cache and a smaller draft ubatch the
+pair now loads and serves a real 94K-token prompt. The remaining gap is speed:
+**~67–69 tok/s at ~105K prompt tokens, not 100**.
 
-| Question | Answer | Where verified |
+## What is verified in this engine build
+
+| Question | Answer | Where |
 |---|---|---|
-| Does the draft (MTP) context inherit the main KV type? | **No.** `result.cache_type_k/v = params_spec.cache_type_k/v`, and `common_params_speculative_draft::cache_type_k` defaults to **F16**. | `common/speculative.cpp:3189`, `common/common.h:345` |
-| Can the draft KV type be changed? | Yes: `--spec-draft-type-k` / `-ctkd`, `--spec-draft-type-v` / `-ctvd`. Allowed values are the same as the main cache. | `common/arg.cpp:4173-4195` |
-| Can the draft ubatch be shrunk separately? | Yes: `--spec-draft-n-ubatch N` (default 0 = inherit). Help text: "use a smaller value to spare VRAM". | `common/arg.cpp`, `common/speculative.cpp` (`if (params_spec.n_ubatch > 0) result.n_ubatch = …`) |
-| Can the draft experts live in RAM? | Yes: `--spec-draft-cpu-moe`, `--spec-draft-n-cpu-moe N`, plus `--spec-draft-override-tensor`. | `common/arg.cpp` |
-| Can the main model's MoE experts be moved to CPU selectively? | Yes: `--n-cpu-moe N`, `-ot/--override-tensor` with a backend buffer type. | `common/arg.cpp` |
+| Does the draft (MTP) context inherit the main KV type? | **No.** Draft KV defaults to F16. | `common/speculative.cpp:3189`, `common/common.h:345` |
+| Can the draft KV type be changed? | Yes: `--spec-draft-type-k/-v` (`-ctkd/-ctvd`). | `common/arg.cpp:4173-4195` |
+| Can the draft ubatch be shrunk independently? | Yes: `--spec-draft-n-ubatch N`, default 0 = inherit. | `common/arg.cpp`, `common/speculative.cpp:3194` |
+| Can the draft experts live in RAM? | `--spec-draft-cpu-moe` exists, but on this in-checkpoint MTP it made **no measurable difference**. | measured |
+| Can main MoE experts move to CPU? | Yes: `--n-cpu-moe N` / `-ot`. One layer frees only ~156 MiB and still crashed on decode. | measured |
+| What is the FA kernel support? | Only `q4_0-q4_0`, `q8_0-q8_0`, `f16-f16`, `bf16-bf16`, `f8_e4m3-f8_e4m3`. A mixed `q8_0-q4_0` cache falls back to F16 conversion. | `ggml/CMakeLists.txt:208` |
 
-Because the main model runs with `-ctk q8_0 -ctv q8_0` while the draft runs F16,
-there is an unexplored saving of roughly half the draft KV cache, plus whatever the
-draft ubatch shave gives. That is the main remaining lever.
+## Exact failure with defaults
 
-## Measured so far
+```
+-c 131072 -ctk q8_0 -ctv q8_0 --spec-type draft-mtp --spec-draft-n-max 3
+```
 
-| Config | Effective ctx | Result |
-|---|---|---|
-| `-c 131072`, Q8_0 KV, `--spec-type draft-mtp` (defaults) | — | **OOM** while creating MTP compute buffers: `allocating 294.63 MiB ... cudaMalloc failed: out of memory` |
-| Same, `-c 65536` | 65536 | loads, 14.6 GB VRAM |
-| No speculation, `-c 131072` | 131072 | loads, 14.9 GB VRAM |
+```
+allocating 294.63 MiB on device 0: cudaMalloc failed: out of memory
+failed to create MTP context
+```
 
-GPU-side accounting measured through `nvidia-smi` (not from engine logs — the
-per-buffer breakdown lines exist in `src/llama-model.cpp:2154`,
-`src/llama-context.cpp:907`, `src/llama-memory-recurrent.cpp:155` but have not been
-captured yet).
+The failed allocation is the MTP compute buffer. See
+[`docs/vram-breakdown.md`](../../docs/vram-breakdown.md) for the full component
+table. The default is only about 300 MiB short, but "loads" is not enough: a
+configuration that leaves less than ~500 MiB free crashes in the first decode
+inside cuBLAS/CUDA-graph workspace allocation.
 
-## Next steps (ordered by expected value per risk)
+## Test matrix at 128K
 
-1. Capture the full buffer breakdown for the failing 128K+MTP start:
-   `-lv 2` plus grep for `buffer size`, `KV self size`, `RS buffer`.
-   Produce the per-component table the task asked for.
-2. Retry 128K+MTP with `--spec-draft-type-k q8_0 --spec-draft-type-v q8_0`
-   → halves draft KV.
-3. Add `--spec-draft-n-ubatch 64/128/256` → shrinks draft compute buffers.
-4. If still short: `--spec-draft-cpu-moe` (moves draft experts to RAM) — the
-   n-gram table already lives in RAM, so RAM is not the constraint (peak cgroup
-   memory was 9.6 GiB against a 64 GiB cap).
-5. Only if all of the above fail: reduce `-c` deliberately, and document the
-   exact shortfall in MiB rather than calling it "16 GB is not enough".
+All runs: Q2_K_XL, Qwen4-35B-A3B, single RTX 5060 Ti by UUID, `--parallel 1`,
+`-fa on`, main ubatch default unless stated.
 
-## Files here
+| Main KV | Draft KV | Draft ubatch | n-max | Load | First decode | VRAM (MiB) | 120K decode |
+|---|---|---|---:|---|---|---:|---:|
+| Q8/Q8 | F16 | default | 3 | **fail** | — | — | — |
+| Q8/Q8 | Q8/Q8 | 64 | 3 | loads, `h_nextn` to host | **crash** | 15797 | — |
+| Q8/Q4 | Q4/Q4 | 64 | 3 | ok | ok | 15765 (after probe) | 59.9 |
+| Q8/Q4 | Q4/Q4 | 64 | 2 | ok | ok | — | **66.5** |
+| Q8/Q4 | Q8/Q8 | 64 | 3 | ok | ok | 15745 (after probe) | 59.9 |
+| Q8/Q4 | Q8/Q8 | 64 | 2 | ok | ok | ~15745 | **66.5 (median of 3)** |
+| Q4/Q4 | Q8/Q8 | 64 | 2 | ok | ok | ~15265 | **69.3** |
+| Q8/Q8 | Q4/Q4 | 64, main ubatch 128 | 2 | ok | ok | 15765 | 64.2 |
+| Q8/Q4 | Q8/Q8 | 64 | 2, probabilistic | ok | ok | — | 68.4 |
+| Q8/Q4 | Q8/Q8 | 64 | 1 | ok | ok | — | 59.7 |
 
-- `probe-ladder.sh` — re-runs the context ladder probe and logs VRAM per step.
-- `results/` — raw outputs, appended as experiments run.
+`120K decode` is the sustained decode rate for 512 generated tokens after a
+~105K-token prompt, measured from the SSE stream and confirmed by the server's
+`eval time` line. It excludes prefill. MTP acceptance at n-max 2 is ~50%.
+
+## Why the 100 tok/s target is missed
+
+The verifier pass is the cost unit. At ~105K tokens:
+
+* no speculation: ~20.4 ms per token → 49 tok/s;
+* MTP n-max 2: a 3-token verification pass costs ~29 ms and yields ~2 accepted
+  tokens at ~50% acceptance → 66–69 tok/s.
+
+With **100% acceptance** the same pass would yield 3 tokens / 29 ms ≈ 103 tok/s.
+So the bottleneck is draft acceptance, not prefill and not KV bandwidth alone.
+Acceptance is ~50% for neutral prose and 70–80% for code/structured output (short
+context MTP reaches 145–159 tok/s). No CLI parameter tested raised neutral-text
+acceptance materially; probabilistic draft sampling gave +0.8 tok/s.
+
+## Reproducible command for the best 128K + MTP profile
+
+```bash
+export CUDA_VISIBLE_DEVICES=GPU-<your-5060-ti-uuid>
+llama-server -m <Q2_K_XL split 1> -ngl 99 -fa on --parallel 1 \
+  -c 131072 -ctk q8_0 -ctv q4_0 \
+  --spec-type draft-mtp --spec-draft-n-max 2 \
+  --spec-draft-type-k q8_0 --spec-draft-type-v q8_0 \
+  --spec-draft-n-ubatch 64 \
+  --host 127.0.0.1 --port 8000 --jinja --no-webui
+```
+
+This keeps Q8 for the main K cache and Q4 for V. Note the missing FA kernel for
+`q8_0-q4_0`; an experimental rebuild with that kernel added exists outside the
+production binary, but has not been validated enough to recommend.
+
+The fastest measured 128K variant uses Q4/Q4 main KV (69.3 tok/s) and is the one
+to use if KV quality is acceptable after a recall evaluation. The safest
+quality-first variant keeps Q8/Q8 and pays a slower prefill with ubatch 128.
+
+## Artifacts
+
+* `docs/vram-breakdown.md` — per-buffer accounting and the OOM analysis.
+* `bench/results/tp-exp-*.json` — raw throughput runs.
+* `bench/results/cap-exp-*.json` — long-context recall runs (all passed at 120K
+  characters / ~94K prompt tokens).

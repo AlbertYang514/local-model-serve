@@ -47,10 +47,14 @@ accepts connections and drops them, so nginx would answer with its generic 502
 page. The upstream has a dead backup member so this becomes a 503 that is served
 by a JSON handler inside the vhost.
 
-**Context auto-probe.** MTP and long context compete for the same VRAM. Instead of
-hard-coding a context size that may fail on a slightly different host, the
-launcher tries a ladder of context sizes at first start, keeps the first one that
-actually loads, and caches it in `ctx.probe`.
+**Context auto-probe with invalidation.** MTP and long context compete for the
+same VRAM. Instead of hard-coding a context size that may fail on a slightly
+different host, the launcher tries a ladder of context sizes at first start,
+keeps the first one that actually loads, and caches it in `ctx.probe`. The cache
+line stores a SHA-256 fingerprint over the GPU UUID, model file identity, engine
+binary identity/version, KV types and speculation parameters, plus the VRAM the
+loaded model used. A changed fingerprint forces a re-probe, and a cached value is
+ignored when current free VRAM is below `used + GPU_CACHE_HEADROOM_MIB`.
 
 ## Processes touched on the host
 

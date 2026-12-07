@@ -29,15 +29,22 @@ returns only one of two requested tools, or none. With `reasoning_effort` set to
 
 The MTP context does **not** inherit `-ctk/-ctv`. Override with
 `--spec-draft-type-k` / `--spec-draft-type-v` (see `experiments/128k-mtp`).
+Measured saving at 128K: F16 → Q8_0 is 160 MiB, F16 → Q4_0 is 240 MiB.
 
 ## Deployment-level
 
-### 128K context and MTP conflict
+### 128K context and MTP: now loads, still below target speed
 
-With default parameters, `-c 131072` plus `--spec-type draft-mtp` fails to allocate
-the MTP compute buffers (needs ~295 MiB more than is free). 64K + MTP works.
-Whether this is fundamental or just a default-parameter problem is **open** — see
-`experiments/128k-mtp/README.md` and `HANDOVER.md`.
+With *default* parameters, `-c 131072` plus MTP still fails at the last MTP
+compute allocation (294.63 MiB). It now loads with `--spec-draft-type-k/v q8_0
+--spec-draft-n-ubatch 64` and either a reduced main KV (Q8-K/Q4-V or Q4/Q4) or a
+smaller main ubatch. Details and the full component table:
+`docs/vram-breakdown.md` and `experiments/128k-mtp/README.md`.
+
+Measured at ~106K prompt tokens: 67–69 tok/s with MTP, 49 tok/s without. The
+remaining gap to 100 tok/s is MTP acceptance (~50% on neutral prose), not prefill.
+A configuration that loads with less than ~0.5 GiB free still crashes on the
+first decode in the CUDA/cuBLAS workspace allocation.
 
 ### Power limit cannot be changed without root
 
@@ -47,7 +54,9 @@ limit (150 W), so a 90/120 W sweep is impossible regardless of privileges.
 ### CPU package power is not readable
 
 RAPL counters are root-only on this host, so no CPU energy numbers are reported.
-The energy-per-token figures in `performance.md` are GPU-board estimates.
+The energy-per-token figures in `performance.md` are GPU-board estimates. The
+2026-12-08 128K task measured 143.4 W average GPU power and 2.19 Wh total for
+~105K prefill tokens + 512 output tokens.
 
 ### Vision input is not wired up
 
@@ -55,10 +64,12 @@ The GGUF repo ships `mmproj-Qwen4-35B-A3B-BF16.gguf`, but llama.cpp's multimodal
 projector support at this version covers the Qwen3-VL family; the Qwen4 vision
 tower is not handled by `llama-mtmd` here. The deployment is text-only.
 
-### Engine build has no commit id
+### Engine build has no commit id *in the binary*
 
-llama.cpp was built from a source tarball (`v1.1.1-dev`, `commit unknown`). For a
-reproducible rebuild, clone a tagged commit instead of downloading the tarball.
+The binary prints `commit unknown` because it was built from a tarball. The source
+commit has been identified as `aace1f59402c58ada651eb08b736b2edaac597d0` by
+SHA-256 matching three upstream files; see `third_party/README.md`. The tarball
+and binary hashes are recorded there, so the build is reproducible.
 
 ### Hugging Face mirror truncation
 
@@ -69,8 +80,9 @@ file).
 
 ## Not verified
 
-* A real OpenCode client session (the API surface it uses was tested, the client
-  itself was not available).
+* ~~A real OpenCode client session~~ — tested with OpenCode v2.4.5: chat,
+  streaming, tool call, tool result round-trip and multi-turn all passed. See
+  `docs/opencode-compat.md`. Explicit `reasoning_effort=off` still returns 500.
 * Long-running (multi-hour) soak; the soak test ran ~90 s of continuous traffic.
 * Behaviour with a second concurrent user doing something other than inference on
   the same card.
