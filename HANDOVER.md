@@ -160,7 +160,7 @@ The nginx side has its own backup directory from before the change; restore it a
 | Neutral short-context decode | ≥ 100 tok/s | 121–159 with MTP; 95–96 without |
 | 32K-context decode | ≥ 100 tok/s | 101 (MTP) |
 | 64K-context decode | ≥ 100 tok/s | 87 (MTP) |
-| 128K-context decode | ≥ 100 tok/s | 69 (MTP), 49 (no MTP) |
+| 128K-context decode | ≥ 100 tok/s | 66.5 median (MTP, Q8-K/Q4-V); 69.3 best single (Q4/Q4); 49 no MTP |
 | 128K **and** MTP together | both | loads and serves; speed target missed |
 | Power sweep 90/120/150 W | three points | hardware minimum is 150 W |
 | CPU energy | measured | not readable without root |
@@ -168,8 +168,13 @@ The nginx side has its own backup directory from before the change; restore it a
 ## 10. Housekeeping
 
 * The model service is **stopped**; the tunnel and nginx are running.
-* `ctx.probe` currently holds `65536`. Delete it after changing speculation or KV
-  settings.
+* Production `ctx.probe` still holds the old plain `65536`. The new launcher
+  treats that format as invalid and re-probes automatically on first start.
 * The production key file must stay mode 600 and must never enter this repo.
-* GitHub credentials on the deployment host were expired when this was written;
-  the first commit is local-only until someone re-authenticates with `gh auth login`.
+* GitHub credentials on the deployment host are still expired. The 2026-12-08
+  commits were pushed through the owner's Mac using a git bundle; either
+  re-authenticate `gh` on the host or repeat that transport for future pushes.
+* Experimental engine builds and raw run logs live under the deployment scratch
+  directory outside this repo. The two useful ones are the production binary
+  (`aace1f59`) and an experimental `q8_0-q4_0` FA build (+~1% at 128K, not
+  deployed).
