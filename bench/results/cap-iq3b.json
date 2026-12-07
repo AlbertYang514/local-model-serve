@@ -1,0 +1,24 @@
+[
+ {
+  "task": "tool_call",
+  "ctx": 0,
+  "ok": false,
+  "sec": 0.59,
+  "prompt_tokens": 238,
+  "completion_tokens": 51,
+  "reasoning_chars": 0,
+  "expect": "2 tool_calls",
+  "got": [
+   {
+    "name": "get_weather",
+    "args": "{\"city\":\"Tokyo\"}"
+   }
+  ]
+ },
+ {
+  "task": "long_recall",
+  "ctx": 48000,
+  "ok": false,
+  "err": "HTTP Error 400: Bad Request"
+ }
+]

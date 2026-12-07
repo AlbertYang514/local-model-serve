@@ -1,0 +1,75 @@
+[
+ {
+  "task": "zh_math",
+  "ctx": 0,
+  "ok": true,
+  "sec": 1.44,
+  "prompt_tokens": 88,
+  "completion_tokens": 109,
+  "reasoning_chars": 0,
+  "expect": "3 小时",
+  "got": "甲管速率 1/6，乙管速率 1/9，排水管速率 1/18。  三管同时打开的净速率 = 1/6 + 1/9 - 1/18 = 3/18 + 2/18 - 1/18 = 4/18 = 2/9  注满时间 = 1 ÷ (2/9) = 9/2 = 4.5  **4.5小时**"
+ },
+ {
+  "task": "en_reason",
+  "ctx": 0,
+  "ok": false,
+  "sec": 0.58,
+  "prompt_tokens": 69,
+  "completion_tokens": 51,
+  "reasoning_chars": 0,
+  "expect": "60",
+  "got": "210 ÷ (120/80 + 90/45) = 210 ÷ (1.5 + 2) = 210 ÷ 3.5 = 60"
+ },
+ {
+  "task": "code_fix",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.49,
+  "prompt_tokens": 106,
+  "completion_tokens": 44,
+  "reasoning_chars": 0,
+  "expect": "b, a+b inside loop",
+  "got": "```python def fib(n):     a, b = 0, 1     for _ in range(n):         a, b = b, a + b     return a ```"
+ },
+ {
+  "task": "json_out",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.36,
+  "prompt_tokens": 81,
+  "completion_tokens": 29,
+  "reasoning_chars": 0,
+  "expect": "strict JSON",
+  "got": {
+   "name": "dataflow-engine",
+   "version": "3.4.1",
+   "tags": [
+    "etl",
+    "pipeline",
+    "batch"
+   ],
+   "active": true
+  }
+ },
+ {
+  "task": "tool_call",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.7,
+  "prompt_tokens": 238,
+  "completion_tokens": 63,
+  "reasoning_chars": 0,
+  "expect": "2 tool_calls",
+  "got": [
+   {
+    "name": "get_weather",
+    "args": "{\"city\":\"Tokyo\"}"
+   },
+   {
+    "name": "search_web",
+    "args": "{\"query\":\"tokyo marathon date\"}"
+   }
+  ]
+ }
+]

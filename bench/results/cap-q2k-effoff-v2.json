@@ -1,0 +1,46 @@
+[
+ {
+  "task": "zh_math",
+  "ctx": 0,
+  "ok": true,
+  "sec": 1.18,
+  "prompt_tokens": 88,
+  "completion_tokens": 108,
+  "reasoning_chars": 0,
+  "expect": "3 小时",
+  "got": "甲速率 = 1/6，乙速率 = 1/9，排水速率 = 1/18。  同时打开的净速率 = 1/6 + 1/9 - 1/18 = 3/18 + 2/18 - 1/18 = 4/18 = 2/9  注满时间 = 1 ÷ (2/9) = 9/2 = 4.5  **4.5小时**"
+ },
+ {
+  "task": "en_reason",
+  "ctx": 0,
+  "ok": false,
+  "sec": 1.19,
+  "prompt_tokens": 69,
+  "completion_tokens": 110,
+  "reasoning_chars": 0,
+  "expect": "65.45",
+  "got": "**60**  **Reasoning:**  - Time for first leg: 120 ÷ 80 = 1.5 hours - Time for second leg: 90 ÷ 45 = 2 hours - Total distance: 120 + 90 = 210 km - Total time: 1."
+ },
+ {
+  "task": "long_recall",
+  "ctx": 8000,
+  "ok": true,
+  "sec": 2.29,
+  "prompt_tokens": 6335,
+  "completion_tokens": 12,
+  "reasoning_chars": 0,
+  "expect": "needle recall at depth",
+  "got": "PURPLE-ELEPHANT-7731"
+ },
+ {
+  "task": "long_recall",
+  "ctx": 131000,
+  "ok": true,
+  "sec": 40.5,
+  "prompt_tokens": 102991,
+  "completion_tokens": 12,
+  "reasoning_chars": 0,
+  "expect": "needle recall at depth",
+  "got": "PURPLE-ELEPHANT-7731"
+ }
+]

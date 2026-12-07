@@ -1,0 +1,75 @@
+[
+ {
+  "task": "zh_math",
+  "ctx": 0,
+  "ok": false,
+  "sec": 0.23,
+  "prompt_tokens": 88,
+  "completion_tokens": 6,
+  "reasoning_chars": 0,
+  "expect": "3 小时",
+  "got": "2.4 小时"
+ },
+ {
+  "task": "en_reason",
+  "ctx": 0,
+  "ok": false,
+  "sec": 0.73,
+  "prompt_tokens": 69,
+  "completion_tokens": 61,
+  "reasoning_chars": 0,
+  "expect": "65.45",
+  "got": "120/80 = 1.5 h; 90/45 = 2 h. Total distance 210 km, total time 3.5 h. Average = 210/3.5 ≈ 60.  **60**"
+ },
+ {
+  "task": "code_fix",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.57,
+  "prompt_tokens": 106,
+  "completion_tokens": 44,
+  "reasoning_chars": 0,
+  "expect": "b, a+b inside loop",
+  "got": "```python def fib(n):     a, b = 0, 1     for _ in range(n):         a, b = b, a + b     return a ```"
+ },
+ {
+  "task": "json_out",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.4,
+  "prompt_tokens": 81,
+  "completion_tokens": 29,
+  "reasoning_chars": 0,
+  "expect": "strict JSON",
+  "got": {
+   "name": "datapulse-core",
+   "version": "3.4.1",
+   "tags": [
+    "streaming",
+    "analytics",
+    "backend"
+   ],
+   "active": true
+  }
+ },
+ {
+  "task": "tool_call",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.84,
+  "prompt_tokens": 238,
+  "completion_tokens": 63,
+  "reasoning_chars": 0,
+  "expect": "2 tool_calls",
+  "got": [
+   {
+    "name": "get_weather",
+    "args": "{\"city\":\"Tokyo\"}"
+   },
+   {
+    "name": "search_web",
+    "args": "{\"query\":\"tokyo marathon date\"}"
+   }
+  ]
+ }
+]

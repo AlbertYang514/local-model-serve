@@ -1,0 +1,38 @@
+[
+ {
+  "task": "long_32768",
+  "ctx": 32768,
+  "n_chunks": 511,
+  "ttft": 11.488872766494751,
+  "decode_span": 5.11500883102417,
+  "total": 16.604189157485962,
+  "usage": {
+   "completion_tokens": 512,
+   "prompt_tokens": 28920,
+   "total_tokens": 29432,
+   "prompt_tokens_details": {
+    "cached_tokens": 13
+   }
+  },
+  "decode_tps": 99.70657272509216,
+  "prefill_tps": 2517.218232613736
+ },
+ {
+  "task": "long_64000",
+  "ctx": 64000,
+  "n_chunks": 509,
+  "ttft": 11.669109582901001,
+  "decode_span": 6.006727933883667,
+  "total": 17.6762855052948,
+  "usage": {
+   "completion_tokens": 512,
+   "prompt_tokens": 56475,
+   "total_tokens": 56987,
+   "prompt_tokens_details": {
+    "cached_tokens": 28404
+   }
+  },
+  "decode_tps": 84.57183438164331,
+  "prefill_tps": 4839.700887097165
+ }
+]

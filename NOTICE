@@ -1,0 +1,20 @@
+# NOTICE
+
+This repository contains original code released under the MIT licence (see
+`LICENSE`) and refers to third-party software that keeps its own licence.
+
+## Third-party software referenced but not vendored
+
+| Project | Version used | Licence | Use here |
+|---|---|---|---|
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) | master tarball, builds as `1.1.1-dev` | MIT | inference engine, built from source, **not redistributed** |
+| [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) | — | Apache-2.0 | base model, **not included** |
+| [GSQ-RCO GGUF builds](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF) | IQ2_S / Q2_K_XL / IQ3_XXS + BF16 n-gram | Apache-2.0 (weights), see the model card for method licensing | quantized weights, **not included** |
+| [OpenAI Python SDK](https://github.com/openai/openai-python) | tested with the current release | Apache-2.0 | benchmark scripts only (import, not bundled) |
+| nginx | distro package | BSD-2-Clause | configuration templates in `config/nginx/` |
+
+No third-party source code is vendored in this repository, so nothing here is
+relicensed. The build and fetch scripts only reference upstream by URL.
+
+If you later vendor any of the above, keep its `LICENSE`/`NOTICE` files intact and
+record the exact commit you took it from.

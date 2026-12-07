@@ -1,0 +1,86 @@
+[
+ {
+  "task": "zh_math",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.92,
+  "prompt_tokens": 87,
+  "completion_tokens": 66,
+  "reasoning_chars": 75,
+  "expect": "4.5 小时",
+  "got": "**4.5 小时**"
+ },
+ {
+  "task": "en_reason",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.75,
+  "prompt_tokens": 68,
+  "completion_tokens": 65,
+  "reasoning_chars": 100,
+  "expect": "60",
+  "got": "**60**"
+ },
+ {
+  "task": "code_fix",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.85,
+  "prompt_tokens": 105,
+  "completion_tokens": 74,
+  "reasoning_chars": 66,
+  "expect": "b, a+b inside loop",
+  "got": "```python def fib(n):     a, b = 0, 1     for _ in range(n):         a, b = b, a + b     return a ```"
+ },
+ {
+  "task": "json_out",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.63,
+  "prompt_tokens": 80,
+  "completion_tokens": 52,
+  "reasoning_chars": 75,
+  "expect": "strict JSON",
+  "got": {
+   "name": "atlas-sync",
+   "version": "2.4.1",
+   "tags": [
+    "stable",
+    "release",
+    "core"
+   ],
+   "active": true
+  }
+ },
+ {
+  "task": "tool_call",
+  "ctx": 0,
+  "ok": true,
+  "sec": 1.07,
+  "prompt_tokens": 237,
+  "completion_tokens": 89,
+  "reasoning_chars": 150,
+  "expect": "2 tool_calls",
+  "got": [
+   {
+    "name": "get_weather",
+    "args": "{\"city\":\"Tokyo\"}"
+   },
+   {
+    "name": "search_web",
+    "args": "{\"query\":\"tokyo marathon date\"}"
+   }
+  ]
+ },
+ {
+  "task": "long_recall",
+  "ctx": 131000,
+  "ok": true,
+  "sec": 42.21,
+  "prompt_tokens": 102990,
+  "completion_tokens": 37,
+  "reasoning_chars": 76,
+  "expect": "needle recall at depth",
+  "got": "PURPLE-ELEPHANT-7731"
+ }
+]

@@ -1,0 +1,110 @@
+[
+ {
+  "task": "zh_qa",
+  "ctx": 0,
+  "n_chunks": 512,
+  "ttft": 0.26900434494018555,
+  "decode_span": 5.11669397354126,
+  "total": 5.3858489990234375,
+  "usage": {
+   "completion_tokens": 512,
+   "prompt_tokens": 56,
+   "total_tokens": 568,
+   "prompt_tokens_details": {
+    "cached_tokens": 0
+   }
+  },
+  "decode_tps": 99.86917385374473,
+  "prefill_tps": 208.175076177494
+ },
+ {
+  "task": "zh_qa",
+  "ctx": 0,
+  "n_chunks": 512,
+  "ttft": 0.049437761306762695,
+  "decode_span": 5.136133432388306,
+  "total": 5.185694217681885,
+  "usage": {
+   "completion_tokens": 512,
+   "prompt_tokens": 56,
+   "total_tokens": 568,
+   "prompt_tokens_details": {
+    "cached_tokens": 52
+   }
+  },
+  "decode_tps": 99.49118470669961,
+  "prefill_tps": 1132.737375637186
+ },
+ {
+  "task": "code_gen",
+  "ctx": 0,
+  "n_chunks": 512,
+  "ttft": 0.10032820701599121,
+  "decode_span": 5.120909214019775,
+  "total": 5.221370697021484,
+  "usage": {
+   "completion_tokens": 512,
+   "prompt_tokens": 59,
+   "total_tokens": 571,
+   "prompt_tokens_details": {
+    "cached_tokens": 13
+   }
+  },
+  "decode_tps": 99.78696724421692,
+  "prefill_tps": 588.069913285663
+ },
+ {
+  "task": "code_gen",
+  "ctx": 0,
+  "n_chunks": 512,
+  "ttft": 0.046851396560668945,
+  "decode_span": 5.0553059577941895,
+  "total": 5.102284669876099,
+  "usage": {
+   "completion_tokens": 512,
+   "prompt_tokens": 59,
+   "total_tokens": 571,
+   "prompt_tokens_details": {
+    "cached_tokens": 55
+   }
+  },
+  "decode_tps": 101.08191359064003,
+  "prefill_tps": 1259.3007750281158
+ },
+ {
+  "task": "json_struct",
+  "ctx": 0,
+  "n_chunks": 512,
+  "ttft": 0.10563468933105469,
+  "decode_span": 5.078777313232422,
+  "total": 5.184529066085815,
+  "usage": {
+   "completion_tokens": 512,
+   "prompt_tokens": 69,
+   "total_tokens": 581,
+   "prompt_tokens_details": {
+    "cached_tokens": 13
+   }
+  },
+  "decode_tps": 100.61476778448682,
+  "prefill_tps": 653.1945181734467
+ },
+ {
+  "task": "json_struct",
+  "ctx": 0,
+  "n_chunks": 512,
+  "ttft": 0.046707868576049805,
+  "decode_span": 5.121136426925659,
+  "total": 5.167940139770508,
+  "usage": {
+   "completion_tokens": 512,
+   "prompt_tokens": 69,
+   "total_tokens": 581,
+   "prompt_tokens_details": {
+    "cached_tokens": 65
+   }
+  },
+  "decode_tps": 99.7825399286942,
+  "prefill_tps": 1477.2671522712308
+ }
+]

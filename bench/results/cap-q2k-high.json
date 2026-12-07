@@ -1,0 +1,71 @@
+[
+ {
+  "task": "zh_math",
+  "ctx": 0,
+  "ok": true,
+  "sec": 1.04,
+  "prompt_tokens": 87,
+  "completion_tokens": 88,
+  "reasoning_chars": 153,
+  "expect": "4.5 小时",
+  "got": "**4.5 小时**"
+ },
+ {
+  "task": "en_reason",
+  "ctx": 0,
+  "ok": true,
+  "sec": 1.68,
+  "prompt_tokens": 68,
+  "completion_tokens": 153,
+  "reasoning_chars": 156,
+  "expect": "60",
+  "got": "**60**  - Time for first leg: 120/80 = 1.5 h - Time for second leg: 90/45 = 2 h - Total: 210 km ÷ 3.5 h = 60 km/h"
+ },
+ {
+  "task": "code_fix",
+  "ctx": 0,
+  "ok": true,
+  "sec": 1.15,
+  "prompt_tokens": 105,
+  "completion_tokens": 101,
+  "reasoning_chars": 195,
+  "expect": "b, a+b inside loop",
+  "got": "```python def fib(n):     a, b = 0, 1     for _ in range(n):         a, b = b, a + b     return a ```"
+ },
+ {
+  "task": "json_out",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.88,
+  "prompt_tokens": 80,
+  "completion_tokens": 75,
+  "reasoning_chars": 154,
+  "expect": "strict JSON",
+  "got": {
+   "name": "atlas-sync-engine",
+   "version": "2.4.1",
+   "tags": [
+    "data",
+    "pipeline",
+    "etl"
+   ],
+   "active": true
+  }
+ },
+ {
+  "task": "tool_call",
+  "ctx": 0,
+  "ok": false,
+  "sec": 0.6,
+  "prompt_tokens": 237,
+  "completion_tokens": 41,
+  "reasoning_chars": 61,
+  "expect": "2 tool_calls",
+  "got": [
+   {
+    "name": "get_weather",
+    "args": "{\"city\":\"Tokyo\"}"
+   }
+  ]
+ }
+]

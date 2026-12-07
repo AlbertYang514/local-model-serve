@@ -1,0 +1,77 @@
+[
+ {
+  "task": "zh_math",
+  "ctx": 0,
+  "ok": true,
+  "sec": 1.45,
+  "prompt_tokens": 88,
+  "completion_tokens": 109,
+  "reasoning_chars": 0,
+  "expect": "4.5 小时",
+  "got": "**4 小时**  设池容量为 1：甲每小时 +1/6，乙每小时 +1/9，排水管每小时 −1/18。  1/6 + 1/9 − 1/18 = 3/18 + 2/18 − 1/18 = 4/18 = 2/9  1 ÷ (2/9) = **4.5 小时**（即 4 小时 30 分钟）"
+ },
+ {
+  "task": "en_reason",
+  "ctx": 0,
+  "ok": true,
+  "sec": 1.17,
+  "prompt_tokens": 69,
+  "completion_tokens": 100,
+  "reasoning_chars": 0,
+  "expect": "60",
+  "got": "**60**  **Solution:**  - First segment: 120 km ÷ 80 km/h = 1.5 hours - Second segment: 90 km ÷ 45 km/h = 2 hours  Average speed = Total distance ÷ Total time = "
+ },
+ {
+  "task": "code_fix",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.57,
+  "prompt_tokens": 106,
+  "completion_tokens": 44,
+  "reasoning_chars": 0,
+  "expect": "b, a+b inside loop",
+  "got": "```python def fib(n):     a, b = 0, 1     for _ in range(n):         a, b = b, a + b     return a ```"
+ },
+ {
+  "task": "json_out",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.51,
+  "prompt_tokens": 81,
+  "completion_tokens": 39,
+  "reasoning_chars": 0,
+  "expect": "strict JSON",
+  "got": {
+   "name": "dataflow-connector",
+   "version": "3.7.1",
+   "tags": [
+    "etl",
+    "streaming",
+    "postgresql"
+   ],
+   "active": true
+  }
+ },
+ {
+  "task": "tool_call",
+  "ctx": 0,
+  "ok": false,
+  "sec": 0.45,
+  "prompt_tokens": 238,
+  "completion_tokens": 25,
+  "reasoning_chars": 0,
+  "expect": "2 tool_calls",
+  "got": []
+ },
+ {
+  "task": "long_recall",
+  "ctx": 64000,
+  "ok": true,
+  "sec": 19.48,
+  "prompt_tokens": 50351,
+  "completion_tokens": 12,
+  "reasoning_chars": 0,
+  "expect": "needle recall at depth",
+  "got": "PURPLE-ELEPHANT-7731"
+ }
+]

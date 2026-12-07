@@ -1,0 +1,9 @@
+# /etc/nginx/nginx.conf — fragment only.
+#
+# Add inside the http { } block, *before* `include /etc/nginx/conf.d/*.conf;`
+# so that the auth/rate-limit definitions are in scope.
+#
+# Turns "tunnel is up but the backend is down" (502) and "backend timed out" (504)
+# into an explicit 503 served by the location = /__model_unavailable handler in
+# model-api.conf. Without it clients get an nginx-generated 502 page.
+error_page 502 504 =503 /__model_unavailable;

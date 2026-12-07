@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# model-start (privileged) — start the inference service, wait until the API answers.
+#
+# Installed as /usr/local/sbin/model-start, owned by root so the unprivileged user
+# cannot edit it (which would otherwise be a trivial privilege escalation through
+# the sudoers NOPASSWD rule). Invoked by ~/.local/bin/model after password auth.
+#
+# The service is a *user* systemd unit. Running as root, `systemctl --user` would
+# talk to root's own bus, so every call is re-entered as the service owner and
+# pointed at that user's runtime dir.
+set -uo pipefail
+# shellcheck disable=SC1090
+. "${MODEL_SERVE_ENV:-/etc/model-serve/model-serve.env}"
+
+SVC_USER="${MODEL_SERVE_USER:-$(basename "$(dirname "$(dirname "$SERVE_HOME")")")}"
+UNAME="$(id -un "$SVC_USER")"
+UUID_RT="$(id -u "$SVC_USER")"
+RT_DIR="/run/user/$UUID_RT"
+usc() {
+  sudo -u "$UNAME" env XDG_RUNTIME_DIR="$RT_DIR" \
+       DBUS_SESSION_BUS_ADDRESS="unix:path=$RT_DIR/bus" systemctl --user "$@"
+}
+ujournal() {
+  sudo -u "$UNAME" env XDG_RUNTIME_DIR="$RT_DIR" \
+       DBUS_SESSION_BUS_ADDRESS="unix:path=$RT_DIR/bus" journalctl --user "$@"
+}
+
+say() { printf '%s\n' "$*"; }
+err() { printf 'ERROR: %s\n' "$*" >&2; }
+probe_api() {
+  curl -s -m 10 -o /dev/null -w '%{http_code}' \
+    -H "Authorization: Bearer $(cat "$API_KEY_FILE")" "http://$HOST:$PORT/v1/models"
+}
+
+if usc is-active --quiet "$SERVICE_UNIT"; then
+  if [ "$(probe_api)" = 200 ]; then
+    say "already running (pid $(usc show -p MainPID --value "$SERVICE_UNIT"))"
+    say "base_url : $PUBLIC_BASE_URL"
+    say "model id : $MODEL_ALIAS"
+    exit 0
+  fi
+  say "unit active but API not ready; waiting ..."
+else
+  nvidia-smi -i "$GPU_UUID" >/dev/null 2>&1 || { err "GPU $GPU_UUID not found"; exit 2; }
+  mem=$(nvidia-smi -i "$GPU_UUID" --query-gpu=memory.used --format=csv,noheader,nounits | tr -d ' ')
+  [ "${mem:-0}" -le "${GPU_MEM_GUARD_MIB:-1500}" ] || {
+    err "GPU already holds ${mem} MiB; refusing to start (leftover process?)"; exit 3; }
+  ss -ltn 2>/dev/null | grep -q "$HOST:$PORT " && { err "port $PORT already in use"; exit 4; }
+  chmod 600 "$API_KEY_FILE" 2>/dev/null
+  say "starting $SERVICE_UNIT ..."
+  usc start "$SERVICE_UNIT" || {
+    err "systemctl start failed"; ujournal -u "$SERVICE_UNIT" -n 20 --no-pager >&2; exit 5; }
+fi
+
+for _ in $(seq 1 90); do
+  code=$(probe_api); [ "$code" = 200 ] && break
+  usc is-active --quiet "$SERVICE_UNIT" || {
+    err "service died during startup"; ujournal -u "$SERVICE_UNIT" -n 25 --no-pager >&2; exit 6; }
+  sleep 2
+done
+[ "${code:-0}" = 200 ] || { err "API not ready after 180 s (last http=${code:-none})"; exit 7; }
+
+mem=$(nvidia-smi -i "$GPU_UUID" --query-gpu=memory.used --format=csv,noheader,nounits | tr -d ' ')
+say "ready"
+say "base_url : $PUBLIC_BASE_URL"
+say "model id : $MODEL_ALIAS"
+say "local    : http://$HOST:$PORT/v1   (pid $(usc show -p MainPID --value "$SERVICE_UNIT"), VRAM ${mem} MiB)"
+say "key      : $API_KEY_FILE  (mode 600, never printed here)"

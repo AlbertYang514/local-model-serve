@@ -1,0 +1,71 @@
+[
+ {
+  "task": "zh_math",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.69,
+  "prompt_tokens": 87,
+  "completion_tokens": 51,
+  "reasoning_chars": 51,
+  "expect": "4.5 小时",
+  "got": "4.5 小时"
+ },
+ {
+  "task": "en_reason",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.85,
+  "prompt_tokens": 68,
+  "completion_tokens": 70,
+  "reasoning_chars": 109,
+  "expect": "60",
+  "got": "**60**"
+ },
+ {
+  "task": "code_fix",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.72,
+  "prompt_tokens": 105,
+  "completion_tokens": 60,
+  "reasoning_chars": 35,
+  "expect": "b, a+b inside loop",
+  "got": "```python def fib(n):     a, b = 0, 1     for _ in range(n):         a, b = b, a + b     return a ```"
+ },
+ {
+  "task": "json_out",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.61,
+  "prompt_tokens": 80,
+  "completion_tokens": 49,
+  "reasoning_chars": 59,
+  "expect": "strict JSON",
+  "got": {
+   "name": "ledger-sync",
+   "version": "2.4.1",
+   "tags": [
+    "payments",
+    "api",
+    "backend"
+   ],
+   "active": true
+  }
+ },
+ {
+  "task": "tool_call",
+  "ctx": 0,
+  "ok": false,
+  "sec": 0.62,
+  "prompt_tokens": 237,
+  "completion_tokens": 55,
+  "reasoning_chars": 121,
+  "expect": "2 tool_calls",
+  "got": [
+   {
+    "name": "get_weather",
+    "args": "{\"city\":\"Tokyo\"}"
+   }
+  ]
+ }
+]

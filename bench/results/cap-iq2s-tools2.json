@@ -1,0 +1,18 @@
+[
+ {
+  "task": "tool_call",
+  "ctx": 0,
+  "ok": false,
+  "sec": 0.3,
+  "prompt_tokens": 238,
+  "completion_tokens": 27,
+  "reasoning_chars": 0,
+  "expect": "2 tool_calls",
+  "got": [
+   {
+    "name": "get_weather",
+    "args": "{\"city\":\"Tokyo\"}"
+   }
+  ]
+ }
+]

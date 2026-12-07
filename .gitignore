@@ -1,0 +1,53 @@
+# Model weights and large artifacts
+*.gguf
+*.safetensors
+*.bin
+models/
+/data/models/
+
+# Compiled engine and build outputs
+llama.cpp/
+build/
+*.o
+*.a
+*.so
+*.so.*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Local configuration and secrets
+/etc/model-serve/
+*.env.local
+api.key
+api.key.*
+ctx.probe
+probe.log
+*.pem
+*.key
+!.github/workflows/*.key.j2
+
+# Rendered nginx output (contains a real key)
+out/
+*.rendered.conf
+
+# Logs and scratch
+logs/
+*.log
+*.part
+*.tmp
+hf-cache/
+
+# Benchmark output produced locally
+bench/results/local-*
+bench/results/*.local.json
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

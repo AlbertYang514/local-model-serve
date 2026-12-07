@@ -1,0 +1,48 @@
+[Unit]
+Description=Local model inference backend (OpenAI-compatible, single GPU)
+# Never auto-start at boot and never auto-stop; started/stopped only via `model start|stop`.
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Adjust these three to your layout; everything else is tuning that was verified
+# on a 16 GB Blackwell card.
+ExecStart=/opt/model-serve/serve.sh
+WorkingDirectory=/opt/model-serve
+Restart=no
+TimeoutStartSec=900
+TimeoutStopSec=60
+KillMode=control-group
+KillSignal=SIGTERM
+FinalKillSignal=SIGKILL
+SendSIGKILL=yes
+
+# Hard RAM cap, no swap: the model mmaps its weights, the n-gram table is read
+# from the page cache, so the process itself stays well below this.
+MemoryMax=64G
+MemoryHigh=60G
+MemorySwapMax=0
+TasksMax=512
+
+# Stay out of the way of other GPU workloads and the desktop.
+Nice=5
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+
+# Least privilege: no new privileges, only the GPU device nodes of the pinned card.
+NoNewPrivileges=yes
+PrivateTmp=yes
+DevicePolicy=closed
+DeviceAllow=/dev/nvidiactl rw
+DeviceAllow=/dev/nvidia0 rw
+DeviceAllow=/dev/nvidia-uvm rw
+DeviceAllow=/dev/nvidia-uvm-tools rw
+DeviceAllow=/dev/nvidia-caps rw
+
+OOMScoreAdjust=200
+LimitMEMLOCK=infinity
+LimitNOFILE=65536
+
+[Install]
+# deliberately no WantedBy: this unit is not enabled and does not start at boot

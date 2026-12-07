@@ -1,0 +1,77 @@
+[
+ {
+  "task": "zh_math",
+  "ctx": 0,
+  "ok": true,
+  "sec": 1.96,
+  "prompt_tokens": 88,
+  "completion_tokens": 185,
+  "reasoning_chars": 0,
+  "expect": "4.5 小时",
+  "got": "# 三管同时打开注满水池  设水池容量为 1（单位）。  各管每小时的工作效率： - 甲管进水：1/6 - 乙管进水：1/9 - 排水管出水：1/18  三管同时打开，每小时净注水量：  $$\\frac{1}{6} + \\frac{1}{9} - \\frac{1}{18} = \\frac{3}{18} + \\frac{"
+ },
+ {
+  "task": "en_reason",
+  "ctx": 0,
+  "ok": true,
+  "sec": 1.11,
+  "prompt_tokens": 69,
+  "completion_tokens": 102,
+  "reasoning_chars": 0,
+  "expect": "60",
+  "got": "**Average speed = total distance ÷ total time**  - Total distance: 120 + 90 = **210 km** - Time for first leg: 120 ÷ 80 = 1.5 hours - Time for second leg: 90 ÷ "
+ },
+ {
+  "task": "code_fix",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.54,
+  "prompt_tokens": 106,
+  "completion_tokens": 44,
+  "reasoning_chars": 0,
+  "expect": "b, a+b inside loop",
+  "got": "```python def fib(n):     a, b = 0, 1     for _ in range(n):         a, b = b, a + b     return a ```"
+ },
+ {
+  "task": "json_out",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.48,
+  "prompt_tokens": 81,
+  "completion_tokens": 38,
+  "reasoning_chars": 0,
+  "expect": "strict JSON",
+  "got": {
+   "name": "dataflow-connector",
+   "version": "3.4.1",
+   "tags": [
+    "stable",
+    "production",
+    "etl"
+   ],
+   "active": true
+  }
+ },
+ {
+  "task": "tool_call",
+  "ctx": 0,
+  "ok": false,
+  "sec": 0.46,
+  "prompt_tokens": 238,
+  "completion_tokens": 27,
+  "reasoning_chars": 0,
+  "expect": "2 tool_calls",
+  "got": [
+   {
+    "name": "get_weather",
+    "args": "{\"city\":\"Tokyo\"}"
+   }
+  ]
+ },
+ {
+  "task": "long_recall",
+  "ctx": 131000,
+  "ok": false,
+  "err": "HTTP Error 400: Bad Request"
+ }
+]

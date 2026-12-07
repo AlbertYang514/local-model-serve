@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# ~/.local/bin/model — user-facing wrapper: `model start` / `model stop`.
+#
+# Every invocation asks for the login password. sudo caches credentials for
+# ~15 minutes by default, which would silently turn this into a passwordless
+# command, so the cache is cleared both before and after the check.
+#
+# The real work lives in root-owned /usr/local/sbin/model-start|model-stop.
+set -uo pipefail
+
+case "${1:-}" in
+  start) CMD=/usr/local/sbin/model-start ;;
+  stop)  CMD=/usr/local/sbin/model-stop  ;;
+  *)     echo "usage: model start | model stop" >&2; exit 2 ;;
+esac
+
+sudo -k
+if ! sudo -v; then
+  echo "authentication failed, 'model $1' not executed" >&2
+  exit 1
+fi
+sudo -k
+exec sudo "$CMD" "${@:2}"

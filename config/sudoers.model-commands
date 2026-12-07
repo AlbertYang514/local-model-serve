@@ -1,0 +1,6 @@
+# /etc/sudoers.d/model-commands
+# Only these two commands may run as root without a second prompt; the password
+# is still required because ~/.local/bin/model verifies it before calling them.
+# Both targets are root-owned so the unprivileged user cannot modify them.
+Cmnd_Alias MODEL_CMDS = /usr/local/sbin/model-start, /usr/local/sbin/model-stop
+%sudo ALL=(root) NOPASSWD: MODEL_CMDS

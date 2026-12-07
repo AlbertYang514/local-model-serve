@@ -1,0 +1,20 @@
+[
+ {
+  "task": "long_131000",
+  "ctx": 131000,
+  "n_chunks": 490,
+  "ttft": 45.24362754821777,
+  "decode_span": 10.61159610748291,
+  "total": 55.87742280960083,
+  "usage": {
+   "completion_tokens": 491,
+   "prompt_tokens": 115546,
+   "total_tokens": 116037,
+   "prompt_tokens_details": {
+    "cached_tokens": 0
+   }
+  },
+  "decode_tps": 46.08166340360194,
+  "prefill_tps": 2553.8624169085124
+ }
+]

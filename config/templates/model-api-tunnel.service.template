@@ -1,0 +1,27 @@
+# /etc/systemd/system/model-api-tunnel.service
+# Reverse SSH tunnel: public host 127.0.0.1:18000 -> inference host 127.0.0.1:8000.
+#
+# The public host listens only on loopback, so nothing is exposed by the tunnel
+# itself; nginx is the only public surface.
+[Unit]
+Description=Reverse SSH tunnel for the local model API
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+Environment=HOME=/home/__USER__
+ExecStart=/usr/bin/ssh -NT -p __SSH_PORT__ \
+  -i /home/__USER__/.ssh/model_tunnel_ed25519 \
+  -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+  -o UpdateHostKeys=no -o ExitOnForwardFailure=yes -o ConnectTimeout=10 \
+  -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+  -R 127.0.0.1:18000:127.0.0.1:8000 \
+  __TUNNEL_USER__@__PUBLIC_HOST__
+Restart=always
+RestartSec=5
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

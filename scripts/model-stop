@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# model-stop (privileged) — stop the inference service and release GPU memory.
+#
+# Installed as /usr/local/sbin/model-stop (root-owned, see model-start for why).
+# Idempotent: a second invocation reports "already stopped".
+set -uo pipefail
+# shellcheck disable=SC1090
+. "${MODEL_SERVE_ENV:-/etc/model-serve/model-serve.env}"
+
+SVC_USER="${MODEL_SERVE_USER:-$(basename "$(dirname "$(dirname "$SERVE_HOME")")")}"
+UNAME="$(id -un "$SVC_USER")"
+UUID_RT="$(id -u "$SVC_USER")"
+RT_DIR="/run/user/$UUID_RT"
+usc() {
+  sudo -u "$UNAME" env XDG_RUNTIME_DIR="$RT_DIR" \
+       DBUS_SESSION_BUS_ADDRESS="unix:path=$RT_DIR/bus" systemctl --user "$@"
+}
+say() { printf '%s\n' "$*"; }
+err() { printf 'ERROR: %s\n' "$*" >&2; }
+
+if ! usc is-active --quiet "$SERVICE_UNIT" && ! pgrep -f "$SERVER_BIN" >/dev/null 2>&1; then
+  say "not running (already stopped)"; exit 0
+fi
+
+usc stop "$SERVICE_UNIT" || err "systemctl stop failed"
+
+# belt and braces: only ever touch our own server binary
+if pgrep -f "$SERVER_BIN" >/dev/null 2>&1; then
+  pkill -TERM -f "$SERVER_BIN"
+  for _ in $(seq 1 20); do pgrep -f "$SERVER_BIN" >/dev/null 2>&1 || break; sleep 1; done
+  pgrep -f "$SERVER_BIN" >/dev/null 2>&1 && pkill -KILL -f "$SERVER_BIN"
+fi
+
+for _ in $(seq 1 30); do ss -ltn 2>/dev/null | grep -q "$HOST:$PORT " || break; sleep 1; done
+mem=$(nvidia-smi -i "$GPU_UUID" --query-gpu=memory.used --format=csv,noheader,nounits 2>/dev/null | tr -d ' ')
+ss -ltn 2>/dev/null | grep -q "$HOST:$PORT " && { err "port $PORT still bound"; exit 2; }
+
+say "stopped"
+say "port $PORT   : released"
+say "GPU          : ${mem:-?} MiB in use"
+say "note         : reverse tunnel and nginx are left untouched"

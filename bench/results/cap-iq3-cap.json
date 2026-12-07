@@ -1,0 +1,72 @@
+[
+ {
+  "task": "zh_math",
+  "ctx": 0,
+  "ok": false,
+  "sec": 0.16,
+  "prompt_tokens": 88,
+  "completion_tokens": 3,
+  "reasoning_chars": 0,
+  "expect": "4.5 小时",
+  "got": "3小时"
+ },
+ {
+  "task": "en_reason",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.93,
+  "prompt_tokens": 69,
+  "completion_tokens": 78,
+  "reasoning_chars": 0,
+  "expect": "60",
+  "got": "**60**  Total distance: 120 + 90 = 210 km. Times: 120/80 = 1.5 h, 90/45 = 2 h → total 3.5 h. Average speed = 210/3.5 = 60 km/h."
+ },
+ {
+  "task": "code_fix",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.57,
+  "prompt_tokens": 106,
+  "completion_tokens": 44,
+  "reasoning_chars": 0,
+  "expect": "b, a+b inside loop",
+  "got": "```python def fib(n):     a, b = 0, 1     for _ in range(n):         a, b = b, a + b     return a ```"
+ },
+ {
+  "task": "json_out",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.5,
+  "prompt_tokens": 81,
+  "completion_tokens": 37,
+  "reasoning_chars": 0,
+  "expect": "strict JSON",
+  "got": {
+   "name": "flux-connector",
+   "version": "2.4.1",
+   "tags": [
+    "middleware",
+    "streaming",
+    "events"
+   ],
+   "active": true
+  }
+ },
+ {
+  "task": "tool_call",
+  "ctx": 0,
+  "ok": false,
+  "sec": 0.46,
+  "prompt_tokens": 238,
+  "completion_tokens": 25,
+  "reasoning_chars": 0,
+  "expect": "2 tool_calls",
+  "got": []
+ },
+ {
+  "task": "long_recall",
+  "ctx": 64000,
+  "ok": false,
+  "err": "HTTP Error 400: Bad Request"
+ }
+]

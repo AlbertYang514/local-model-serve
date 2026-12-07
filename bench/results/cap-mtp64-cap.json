@@ -1,0 +1,86 @@
+[
+ {
+  "task": "zh_math",
+  "ctx": 0,
+  "ok": false,
+  "sec": 0.4,
+  "prompt_tokens": 88,
+  "completion_tokens": 6,
+  "reasoning_chars": 0,
+  "expect": "4.5 小时",
+  "got": "2.4 小时"
+ },
+ {
+  "task": "en_reason",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.48,
+  "prompt_tokens": 69,
+  "completion_tokens": 58,
+  "reasoning_chars": 0,
+  "expect": "60",
+  "got": "210 km ÷ (120/80 + 90/45) h = 210 ÷ (1.5 + 2) = 210 ÷ 3.5 = 60  **60**"
+ },
+ {
+  "task": "code_fix",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.4,
+  "prompt_tokens": 106,
+  "completion_tokens": 44,
+  "reasoning_chars": 0,
+  "expect": "b, a+b inside loop",
+  "got": "```python def fib(n):     a, b = 0, 1     for _ in range(n):         a, b = b, a + b     return a ```"
+ },
+ {
+  "task": "json_out",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.41,
+  "prompt_tokens": 81,
+  "completion_tokens": 39,
+  "reasoning_chars": 0,
+  "expect": "strict JSON",
+  "got": {
+   "name": "streamforge",
+   "version": "2.4.1",
+   "tags": [
+    "event-driven",
+    "data-pipeline",
+    "observability"
+   ],
+   "active": true
+  }
+ },
+ {
+  "task": "tool_call",
+  "ctx": 0,
+  "ok": true,
+  "sec": 0.62,
+  "prompt_tokens": 238,
+  "completion_tokens": 63,
+  "reasoning_chars": 0,
+  "expect": "2 tool_calls",
+  "got": [
+   {
+    "name": "get_weather",
+    "args": "{\"city\":\"Tokyo\"}"
+   },
+   {
+    "name": "search_web",
+    "args": "{\"query\":\"tokyo marathon date\"}"
+   }
+  ]
+ },
+ {
+  "task": "long_recall",
+  "ctx": 64000,
+  "ok": true,
+  "sec": 20.14,
+  "prompt_tokens": 50351,
+  "completion_tokens": 12,
+  "reasoning_chars": 0,
+  "expect": "needle recall at depth",
+  "got": "PURPLE-ELEPHANT-7731"
+ }
+]
