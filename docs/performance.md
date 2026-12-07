@@ -146,3 +146,51 @@ At 120 tok/s short context the GPU does ~0.8–0.9 tokens/J. CPU package power
 (RAPL) is root-only on this host, so these are board-level figures, not wall
 power. The card's minimum power limit is 150 W, so a 90/120/150 W sweep is not
 possible; it is already at 150 W.
+
+### Near-128K boundary (real tokenizer counts, Profile A)
+
+Built with `/apply-template` + `/tokenize`, not character estimates. Prompt and
+completion are actual server counts. MTP was on for every 200 response.
+
+| Prompt tokens | max_tokens | Output tokens | Needle | finish_reason | Decode tok/s | MTP (accepted/generated) |
+|---:|---:|---:|---|---|---:|---|
+| 120,035 | 512 | 35 | ok | stop | 76.3 | 21 / 28 |
+| 126,020 | 1024 | 28 | ok | stop | 75.8 | 17 / 22 |
+| 130,835 | 236 | 29 | ok | stop | 70.8 | 17 / 24 |
+| 130,856 | 1000 | 216 | n/a | length | — | 110 / 207 |
+| 131,420 | 16 | — | — | HTTP 400 | — | — |
+
+The 130,856 + 216 case filled exactly 131,072 tokens and stopped with
+`finish_reason=length`; no OOM, no crash, no input truncation. The 131,420 case
+was rejected with an explicit `exceed_context_size_error` carrying
+`n_prompt_tokens` and `n_ctx`. These short-output decode figures are boundary
+checks, not the sustained 512-token numbers in the tables above.
+
+### 1-hour mixed-load stability (Profile A)
+
+Run on 2026-12-08 against an isolated Profile A instance (same engine, model,
+KV, MTP and patched template as production). Duration **3663 s**
+(~61 min), single slot.
+
+| Metric | Result |
+|---|---:|
+| Requests | 1086 |
+| Errors | 7 |
+| Max VRAM | 15793 MiB |
+| Min free VRAM | 518 MiB |
+| Max process RSS | 36.56 GiB |
+| Max cgroup memory | 9.58 GiB |
+| Max 5090 D v2 VRAM | 18 MiB |
+| GPU average power | 95.0 W |
+| GPU peak power | 153.52 W |
+| GPU energy in window | 96.476 Wh |
+| 120K runs / all ok | 3 / True |
+| 130K runs | 3 |
+
+The mixed workload covered short Chinese/English Q&A, code and JSON generation,
+sequential tool calls, 32K / 64K / 120K / 130K prompts, three-client queuing,
+client cancellation and recovery. The 7 non-OK records are model tool-selection
+misses (6 first-turn no-call, 1 second-turn null), not server errors. Process RSS
+includes file-backed n-gram pages; the cgroup peak (9.58 GiB) is the authoritative
+memory number against the 64 GiB limit. Raw summary:
+`bench/results/stability-profileA.json`.

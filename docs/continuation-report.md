@@ -60,8 +60,10 @@ main ubatch 128 reached 64.2 tok/s and prefill 1536 tok/s.
 
 **The 100 tok/s target is not met at 128K.** Short context with MTP is
 121–159 tok/s; depth sweep: 119 / 101 / 87 / 66.5 at 8K / 32K / 64K / ~106K.
-No-MTP: 91 / 76 / 63 / 49. MTP acceptance is ~50% on neutral prose at depth;
-that, not prefill, is the remaining bottleneck.
+No-MTP: 91 / 76 / 63 / 49. MTP acceptance is ~50% on neutral prose at depth, but
+the earlier "acceptance is the bottleneck" conclusion was based on step
+arithmetic, not profiling. Decode also falls with MTP off, so this remains an
+open profiling question.
 
 ## 4. Candidate configurations
 
@@ -92,8 +94,10 @@ figures. Minimum power limit is 150 W; no 90/120 W sweep is possible.
   a server bug.
 * Real OpenCode v2.4.5: single tool call (`read`), argument parsing, tool result
   round-trip, multi-turn and streaming all passed. See `docs/opencode-compat.md`.
-* `reasoning_effort=off` still returns HTTP 500. `enable_thinking=false` returns
-  200. OpenCode v2.4.5 does not send `reasoning_effort` by default and works.
+* `reasoning_effort=off` is fixed by the deployment template
+  (`config/chat-template-qwen4.jinja`): HTTP 200 with thinking disabled.
+  `enable_thinking=false` also returns 200 without reasoning. OpenCode v2.4.5
+  does not send `reasoning_effort` by default and works.
 
 ## 7. Engine reproducibility
 
@@ -141,7 +145,8 @@ owner, not an automatic migration.
 
 * 100 tok/s at 64K/128K: **not achieved**.
 * Two-tool parallel call: unreliable (0–5/9); sequential agent tool use works.
-* `reasoning_effort=off`: HTTP 500 remains (engine template bug).
+* `reasoning_effort=off`: fixed in production by the patched template; the bare
+  engine without the template still returns 500.
 * CPU package energy: not measurable without root.
 * Power-limit sweep: impossible, hardware minimum is 150 W.
 * Vision: not supported by this engine build.
@@ -154,3 +159,16 @@ None were executed. If the owner approves deployment, the only privileged
 actions are the normal `model stop` / `model start` password prompts and copying
 the approved launcher/config into the protected production paths. No sudoers,
 PAM, systemd isolation or GPU power-limit changes are proposed.
+
+## 12. Addendum — 1-hour stability and near-128K boundary
+
+* Near-128K boundary with real tokenizer counts: 120,035 / 126,020 / 130,835
+  prompt tokens all returned the correct needle with MTP on. A 130,856-token
+  prompt generated 216 tokens, filled exactly 131,072, and stopped with
+  `finish_reason=length` (no OOM, no crash). A 131,420-token prompt returned an
+  explicit HTTP 400.
+* 1-hour mixed load: 1086 requests, 7 errors, max VRAM 15793 MiB, min free 518 MiB, max cgroup memory 9.58 GiB, 5090D max 18 MiB, GPU avg 95.0 W.
+* Raw: `bench/results/stability-profileA.json`,
+  `bench/results/boundary-profileA.json`. 32K/64K medians in this soak used
+  96-token answers, so they are not directly comparable to the 512-token depth
+  sweep; the latter remains the performance acceptance table.

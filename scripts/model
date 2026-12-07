@@ -20,4 +20,16 @@ if ! sudo -v; then
   exit 1
 fi
 sudo -k
-exec sudo "$CMD" "${@:2}"
+sudo "$CMD" "${@:2}"
+rc=$?
+
+STATUS_FILE="${MODEL_SERVE_STATUS_FILE:-$HOME/apps/qwen-api/runtime.status}"
+if [ "$1" = "start" ] && [ "$rc" -eq 0 ] && [ -r "$STATUS_FILE" ]; then
+  echo "runtime  :"
+  sed "s/^/  /" "$STATUS_FILE"
+  echo "  state=ready"
+fi
+if [ "$1" = "stop" ] && [ "$rc" -eq 0 ]; then
+  rm -f "$STATUS_FILE"
+fi
+exit "$rc"

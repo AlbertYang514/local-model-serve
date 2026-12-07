@@ -47,7 +47,7 @@ needed. The same shape can point at the public endpoint.
 | Multi-turn session | pass | `--continue` answered a follow-up from session history |
 | Prompt cache reuse | pass | `cache.read` grew to ~5.2K tokens across turns |
 | Reasoning effort | not sent by default | `reasoning: 0` in OpenCode usage; requests still work |
-| `reasoning_effort=off` | **fails** | engine returns HTTP 500 (template conflict), see below |
+| `reasoning_effort=off` | **fixed** | with the patched template: HTTP 200, thinking off |
 
 The tool test in full:
 
@@ -65,29 +65,26 @@ the earlier "0/9 tools without reasoning" result, which came from an explicit
 `enable_thinking=false` request. It means the two cases must be kept separate:
 
 * **OpenCode default**: no `reasoning_effort`, tool call works.
-* **Explicit `reasoning_effort=off`**: engine 500, must be avoided until fixed.
+* **Explicit `reasoning_effort=off`**: HTTP 200 with the patched deployment
+  template; thinking is disabled.
 * **Explicit `enable_thinking=false`**: API 200, but tool reliability is lower in
   the earlier capability tests.
 
-## The `reasoning_effort=off` bug is still present
+## The `reasoning_effort=off` fix
+
+The bare engine's embedded template raises on `reasoning_effort=off`. Production
+passes `config/chat-template-qwen4.jinja`, which treats an explicit `off` as
+"disable thinking" instead of an error. Verified on the same engine:
 
 ```
 POST /v1/chat/completions
 {"chat_template_kwargs":{"reasoning_effort":"off"}, ...}
+-> HTTP 200, message.content = "391", reasoning_content = null
 ```
 
-returns:
-
-```
-HTTP 500
-Jinja Exception: Conflicting thinking settings:
-enable_thinking=true with reasoning_effort=off
-```
-
-This is a server-side template conflict, not an OpenCode problem. A correct fix
-is to return HTTP 400 for an unsupported template combination, or to stop setting
-`enable_thinking=true` unconditionally for this template. Both require an engine
-change; until then, clients should use `low`, `high` or `xhigh`.
+`enable_thinking=false` also returns 200 with no reasoning. `reasoning_effort=low`
+still returns reasoning content. OpenCode v2.4.5 does not send the parameter by
+default; both paths work.
 
 ## Notes for agent workloads
 

@@ -2,28 +2,41 @@
 
 ## Engine-level
 
-### `reasoning_effort=off` returns HTTP 500
+### `reasoning_effort=off` — fixed by a patched chat template
 
-The Qwen4 chat template rejects `enable_thinking=true` together with
-`reasoning_effort=off`, and llama-server always sets `enable_thinking` for this
-template. Any request with `"reasoning_effort": "off"` fails with:
+The model's embedded Qwen4 Jinja template raises when it sees
+`enable_thinking=true` together with `reasoning_effort=off`. llama-server sets
+`enable_thinking` for this template, so the bare engine returns HTTP 500.
 
-```
-Jinja Exception: Conflicting thinking settings: enable_thinking=true with reasoning_effort=off
-```
+The repository now ships `config/chat-template-qwen4.jinja`, a copy of the model
+template with one minimal change: an explicit `reasoning_effort=off` disables
+thinking instead of raising. Production passes it with
+`--chat-template-file`. Verified with the same engine build:
 
-**Use `low`, `high` or `xhigh`.** The deployment pins `--reasoning-effort low`.
+| Request | Result |
+|---|---|
+| `reasoning_effort=off` | HTTP 200, no `reasoning_content`, content correct |
+| `enable_thinking=false` | HTTP 200, no `reasoning_content` |
+| `reasoning_effort=low` | HTTP 200, `reasoning_content` present |
 
-Practical consequence: reasoning cannot be switched off, so "fast mode" is not
-available. Measured cost: with reasoning on (`low`) decode is 88–94 tok/s vs
-95–96 tok/s without, and the reasoning tokens are billed as output tokens.
+Without the template file the engine still returns 500; the fix is a deployment
+artifact, not an upstream engine change. The file is Apache-2.0 model content,
+with the modification noted in `third_party/README.md`.
 
-### Tool calling needs reasoning on
+### Tool calling is model-limited, not parser-limited
 
-With thinking effectively disabled (which only happens by omitting
-`reasoning_effort` and passing `enable_thinking=false`), the model frequently
-returns only one of two requested tools, or none. With `reasoning_effort` set to
-`low` or `high`, a two-tool prompt succeeded 9/9 times.
+Verified with the production engine and the patched template:
+
+* Single tool call, argument parsing, tool result round-trip and a two-turn
+  sequential workflow (`get_weather` → result → `search_web`) all work.
+* The model does **not** reliably emit two tool calls in one assistant message.
+  The synthetic parallel-two-tool prompt passed 0–5/9 across production-like and
+  Profile A configurations. All runs returned `finish_reason=tool_calls` with one
+  well-formed call; no parser error was observed.
+* A fresh prompt explicitly asking for `search_web` still sometimes selected
+  `get_weather`, which is a model tool-selection limitation.
+* Do not hard-code prompts to force 9/9. Real agent workflows should call tools
+  sequentially and feed results back.
 
 ### Draft KV cache is F16 by default
 
@@ -41,10 +54,12 @@ compute allocation (294.63 MiB). It now loads with `--spec-draft-type-k/v q8_0
 smaller main ubatch. Details and the full component table:
 `docs/vram-breakdown.md` and `experiments/128k-mtp/README.md`.
 
-Measured at ~106K prompt tokens: 67–69 tok/s with MTP, 49 tok/s without. The
-remaining gap to 100 tok/s is MTP acceptance (~50% on neutral prose), not prefill.
-A configuration that loads with less than ~0.5 GiB free still crashes on the
-first decode in the CUDA/cuBLAS workspace allocation.
+Measured at ~106K prompt tokens: 66.5 tok/s median with MTP, 49 tok/s without.
+MTP acceptance is ~50% on neutral prose, but the earlier claim that acceptance is
+the main cause of the depth slowdown is **not proven**: decode also falls with MTP
+off, and no kernel-level profiling has separated attention, KV, MoE and verifier
+costs. A configuration that loads with less than ~0.5 GiB free still crashes on
+the first decode in the CUDA/cuBLAS workspace allocation.
 
 ### Power limit cannot be changed without root
 
@@ -82,7 +97,8 @@ file).
 
 * ~~A real OpenCode client session~~ — tested with OpenCode v2.4.5: chat,
   streaming, tool call, tool result round-trip and multi-turn all passed. See
-  `docs/opencode-compat.md`. Explicit `reasoning_effort=off` still returns 500.
+  `docs/opencode-compat.md`. Explicit `reasoning_effort=off` is supported by the
+  patched deployment template.
 * Long-running (multi-hour) soak; the soak test ran ~90 s of continuous traffic.
 * Behaviour with a second concurrent user doing something other than inference on
   the same card.

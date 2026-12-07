@@ -18,6 +18,12 @@ ENV_FILE="${MODEL_SERVE_ENV:-/etc/model-serve/model-serve.env}"
 [ -r "$API_KEY_FILE" ] || { echo "missing API key file: $API_KEY_FILE" >&2; exit 78; }
 [ -r "$MODEL_FILE" ]   || { echo "missing model file: $MODEL_FILE" >&2;   exit 78; }
 
+TEMPLATE_ARGS=()
+if [ -n "${CHAT_TEMPLATE_FILE:-}" ]; then
+  [ -r "$CHAT_TEMPLATE_FILE" ] || { echo "missing chat template: $CHAT_TEMPLATE_FILE" >&2; exit 78; }
+  TEMPLATE_ARGS=(--chat-template-file "$CHAT_TEMPLATE_FILE")
+fi
+
 export CUDA_VISIBLE_DEVICES="$GPU_UUID"
 export CUDA_DEVICE_ORDER=PCI_BUS_ID
 
@@ -32,7 +38,9 @@ file_sig() {
   # path, size and mtime; cheap and sufficient for "file changed"
   stat -Lc '%n:%s:%Y' "$1" 2>/dev/null || printf '%s:missing' "$1"
 }
-FINGERPRINT_INPUT="$PROBE_VERSION|$GPU_UUID|$(file_sig "$MODEL_FILE")|$(file_sig "$SERVER_BIN")|$("$SERVER_BIN" --version 2>/dev/null | head -1)|kv=$KV_TYPE_K/$KV_TYPE_V|spec=${SPEC_ENABLED:-1}/${SPEC_N_MAX:-3}/${SPEC_DRAFT_TYPE_K:-f16}/${SPEC_DRAFT_TYPE_V:-f16}/${SPEC_DRAFT_N_UBATCH:-0}|ctx=${CTX_LADDER:-}"
+TEMPLATE_SIG="none"
+[ -n "${CHAT_TEMPLATE_FILE:-}" ] && TEMPLATE_SIG=$(file_sig "$CHAT_TEMPLATE_FILE")
+FINGERPRINT_INPUT="$PROBE_VERSION|$GPU_UUID|$(file_sig "$MODEL_FILE")|$(file_sig "$SERVER_BIN")|$("$SERVER_BIN" --version 2>/dev/null | head -1)|kv=$KV_TYPE_K/$KV_TYPE_V|spec=${SPEC_ENABLED:-1}/${SPEC_N_MAX:-3}/${SPEC_DRAFT_TYPE_K:-f16}/${SPEC_DRAFT_TYPE_V:-f16}/${SPEC_DRAFT_N_UBATCH:-0}|tpl=$TEMPLATE_SIG|ctx=${CTX_LADDER:-}"
 FINGERPRINT=$(printf '%s' "$FINGERPRINT_INPUT" | sha256sum | cut -d' ' -f1)
 
 # fit <ctx>: try to start a throwaway server at <ctx>; 0 = it loads, 1 = it does not.
@@ -47,7 +55,7 @@ fit() {
     ${SPEC_DRAFT_TYPE_K:+--spec-draft-type-k "$SPEC_DRAFT_TYPE_K"} \
     ${SPEC_DRAFT_TYPE_V:+--spec-draft-type-v "$SPEC_DRAFT_TYPE_V"} \
     ${SPEC_DRAFT_N_UBATCH:+--spec-draft-n-ubatch "$SPEC_DRAFT_N_UBATCH"} \
-    --host 127.0.0.1 --port 8098 --jinja -t "$THREADS" --no-webui \
+    --host 127.0.0.1 --port 8098 --jinja "${TEMPLATE_ARGS[@]}" -t "$THREADS" --no-webui \
     > /tmp/model-serve-probe.log 2>&1 &
   pid=$!
   for i in $(seq 1 50); do
@@ -117,8 +125,20 @@ if [ "$cache_ok" = 0 ] && [ "${QWEN4_NO_SPEC:-0}" != "1" ]; then
   fi
 fi
 
+MTP_STATE="off"; [ -n "$SPEC" ] && MTP_STATE="on"
+STATUS_FILE="${SERVE_HOME}/runtime.status"
+{
+  printf 'model=%s\n' "$MODEL_ALIAS"
+  printf 'ctx=%s\n' "$CTX"
+  printf 'mtp=%s\n' "$MTP_STATE"
+  printf 'spec=%s\n' "${SPEC:-none}"
+  printf 'kv=%s/%s\n' "$KV_TYPE_K" "$KV_TYPE_V"
+  printf 'template=%s\n' "${CHAT_TEMPLATE_FILE:-model-embedded}"
+  printf 'base_url=%s\n' "$PUBLIC_BASE_URL"
+} > "${STATUS_FILE}.tmp" && mv "${STATUS_FILE}.tmp" "$STATUS_FILE"
+
 echo "model-serve: spec=${SPEC:-off} ctx=$CTX"
-exec "$SERVER_BIN" -m "$MODEL_FILE" -ngl 99 -fa on --jinja \
+exec "$SERVER_BIN" -m "$MODEL_FILE" -ngl 99 -fa on --jinja "${TEMPLATE_ARGS[@]}" \
   -c "$CTX" -ctk "$KV_TYPE_K" -ctv "$KV_TYPE_V" --parallel 1 \
   -t "$THREADS" -tb "$THREADS_BATCH" \
   --host "$HOST" --port "$PORT" --alias "$MODEL_ALIAS" \

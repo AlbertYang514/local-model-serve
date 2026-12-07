@@ -144,9 +144,11 @@ curl -s "$OPENAI_BASE_URL/chat/completions" \
        "messages":[{"role":"user","content":"Explain speculative decoding."}]}'
 ```
 
-`reasoning_effort` accepts `low`, `high`, `xhigh`. **`off` is broken on this
-engine** — see [`docs/known-issues.md`](docs/known-issues.md). Streaming, tool
-calling, `response_format={"type":"json_object"}`, multi-turn and
+`reasoning_effort` accepts `low`, `high`, `xhigh` and `off`. The model's
+embedded template rejects `off`; the deployment passes
+[`config/chat-template-qwen4.jinja`](config/chat-template-qwen4.jinja) to make it
+disable thinking cleanly. See [`docs/known-issues.md`](docs/known-issues.md).
+Streaming, tool calling, `response_format={"type":"json_object"}`, multi-turn and
 `reasoning_content` all work.
 
 Public exposure is optional: [`config/nginx/`](config/nginx) has a vhost that
@@ -171,17 +173,26 @@ Full tables and raw JSON: [`docs/performance.md`](docs/performance.md),
 [`bench/results/`](bench/results).
 
 **2026-12-08 continuation.** 128K context now coexists with MTP by reducing the
-draft KV cache and the main KV footprint. Measured decode: 119 / 101 / 87 / 69
+draft KV cache and the main KV footprint. Measured decode: 119 / 101 / 87 / 66.5
 tok/s at 8K / 32K / 64K / ~106K prompt depth; short-context MTP reaches 121–159
 tok/s. 128K + MTP still misses the 100 tok/s target, and 128K without MTP remains
 ~49 tok/s. The per-buffer VRAM breakdown is in
 [`docs/vram-breakdown.md`](docs/vram-breakdown.md).
 
+**Near-128K boundary and 1-hour soak (Profile A).** With real tokenizer counts,
+120,035 / 126,020 / 130,835-token prompts all returned the correct needle with MTP
+on. A 130,856-token prompt generated 216 tokens, filled exactly 131,072, and
+stopped with `finish_reason=length`; a 131,420-token prompt returned HTTP 400. A
+61-minute mixed load (1086 requests, short/32K/64K/120K/130K, tools, cancellation,
+3-client queuing) had 0 server errors, max VRAM 15,793 MiB (518 MiB free), cgroup
+peak 9.58 GiB, and the second GPU stayed at 18 MiB. The 7 non-OK records were
+model tool-selection misses, not server failures.
+
 ## Limitations
 
 * **100 tok/s sustained decode is workload- and depth-dependent.** It is met on
   short context with MTP (121–159 tok/s) and at 32K (~101 tok/s), but not at 64K
-  (~87) or ~106K (~69). Without MTP, neutral short-context decode is 95–96.
+  (~87) or ~106K (~66.5). Without MTP, neutral short-context decode is 95–96.
 * **128K + MTP now loads** with a reduced draft cache and either Q4/Q4 main KV or
   a smaller main ubatch. It is stable but decodes at ~67–69 tok/s. With default
   parameters it still OOMs at the MTP compute buffer; see

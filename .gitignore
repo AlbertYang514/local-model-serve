@@ -26,6 +26,7 @@ venv/
 api.key
 api.key.*
 ctx.probe
+runtime.status
 probe.log
 *.pem
 *.key

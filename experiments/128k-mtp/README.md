@@ -57,19 +57,29 @@ All runs: Q2_K_XL, Qwen4-35B-A3B, single RTX 5060 Ti by UUID, `--parallel 1`,
 ~105K-token prompt, measured from the SSE stream and confirmed by the server's
 `eval time` line. It excludes prefill. MTP acceptance at n-max 2 is ~50%.
 
-## Why the 100 tok/s target is missed
+## What the measurements do and do not prove
 
-The verifier pass is the cost unit. At ~105K tokens:
+Confirmed by measurement:
 
-* no speculation: ~20.4 ms per token → 49 tok/s;
-* MTP n-max 2: a 3-token verification pass costs ~29 ms and yields ~2 accepted
-  tokens at ~50% acceptance → 66–69 tok/s.
+* Decode falls with context depth **both with and without MTP**: 91 → 49 tok/s
+  (no spec) and 119 → 66.5 tok/s (MTP) from 8K to ~106K.
+* The MTP speed-up ratio stays roughly 1.31–1.41× across that range, so MTP is
+  not becoming disproportionately worse at depth.
+* MTP acceptance is ~50% on neutral prose at ~106K and 71–78% on short/structured
+  output. n-max 2 is the best long-context setting; 1/3/4 are slower.
+* At ~106K, a no-spec token costs ~20.4 ms and a 3-token MTP verification pass
+  costs ~29 ms and yields ~2 accepted tokens.
 
-With **100% acceptance** the same pass would yield 3 tokens / 29 ms ≈ 103 tok/s.
-So the bottleneck is draft acceptance, not prefill and not KV bandwidth alone.
-Acceptance is ~50% for neutral prose and 70–80% for code/structured output (short
-context MTP reaches 145–159 tok/s). No CLI parameter tested raised neutral-text
-acceptance materially; probabilistic draft sampling gave +0.8 tok/s.
+Not confirmed:
+
+* The earlier statement "the bottleneck is draft acceptance" was based on that
+  step arithmetic, not on CUDA profiling. Attention/indexer cost, KV reads, MoE
+  expert reads, verifier overhead and scheduler behaviour have not been isolated.
+  The fact that decode also degrades strongly with MTP off shows that a
+  context-dependent cost exists independently of acceptance.
+* Acceptance should therefore be described as **one contributing factor**, not a
+  proven root cause. Establishing the split needs kernel-level profiling, which
+  was not part of this phase.
 
 ## Reproducible command for the best 128K + MTP profile
 

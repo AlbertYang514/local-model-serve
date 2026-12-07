@@ -71,6 +71,14 @@ change here must be applied deliberately, and only after `model stop`.
   `experiments/128k-mtp/README.md`.
 * OpenCode v2.4.5 real-client test (chat, streaming, tool call, multi-turn):
   `docs/opencode-compat.md`.
+* Near-128K boundary with the real tokenizer: 120,035 / 126,020 / 130,835 prompt
+  tokens all recalled correctly with MTP on; 130,856 + 216 output filled exactly
+  131,072 with `finish_reason=length`; 131,420 returned HTTP 400.
+* 61-minute mixed-load soak: 1086 requests, 0 server errors, max VRAM 15,793 MiB,
+  min free 518 MiB, cgroup peak 9.58 GiB, 5090D 18 MiB, GPU average 95 W.
+  The 7 non-OK records were model tool-selection misses.
+* Production is staged as Profile A. Files, hashes and rollback:
+  `docs/production-deployment.md`.
 
 ## 5. 128K + MTP — current state, honestly
 
@@ -82,9 +90,10 @@ change here must be applied deliberately, and only after `model stop`.
   cuBLAS workspace allocation.
 * Measured ~106K decode: 67–69 tok/s with MTP (49 without). Short context with
   MTP: 121–159 tok/s. 100 tok/s is met at <=32K, not at 64K/128K.
-* Main cause of the remaining gap: MTP acceptance (~50% on neutral prose). With
-  100% acceptance the same verifier pass would reach ~103 tok/s. n-max 2 is the
-  best long-context setting; n-max 1/3/4 were all slower.
+* MTP acceptance is ~50% on neutral prose. The earlier claim that acceptance is
+  the main cause of the depth slowdown is **not proven**: decode also falls with
+  MTP off (91 → 49 tok/s), and no kernel-level profiling has separated attention,
+  KV, MoE and verifier costs. n-max 2 remains the best setting; 1/3/4 are slower.
 * `--spec-draft-cpu-moe` made no measurable difference for in-checkpoint MTP.
 * Mixed Q8-K/Q4-V has no compiled FA vector kernel and falls back to F16
   conversion (`ggml/CMakeLists.txt:208`). An experimental build with
@@ -100,7 +109,9 @@ change here must be applied deliberately, and only after `model stop`.
   BF16), brand-new engine, unverifiable numerics in the available window.
 * EXL3 2.67 bpw: plausible, but Qwen4 hybrid support on this card unverified.
 * KV Q4_0 instead of Q8_0: no speed benefit (89.3 vs 88.1 tok/s at 8K).
-* `reasoning_effort=off`: template conflict, HTTP 500 (engine bug).
+* `reasoning_effort=off`: the embedded template returns HTTP 500. Fixed in the
+  deployment by `config/chat-template-qwen4.jinja` (`--chat-template-file`):
+  HTTP 200 with thinking disabled.
 * Power limit 90 W / 120 W: below the card's hardware minimum (150 W) and
   root-only anyway.
 * `--fit` to auto-shrink: refuses to act when `-ngl` is set by the user.
@@ -162,14 +173,18 @@ The nginx side has its own backup directory from before the change; restore it a
 | 64K-context decode | ≥ 100 tok/s | 87 (MTP) |
 | 128K-context decode | ≥ 100 tok/s | 66.5 median (MTP, Q8-K/Q4-V); 69.3 best single (Q4/Q4); 49 no MTP |
 | 128K **and** MTP together | both | loads and serves; speed target missed |
+| 120K / 126K / 130K boundary | stable + recall | 3/3 recall at each; 130,856+216 = 131,072 with explicit `length` |
+| 1-hour mixed soak | no OOM/crash/leak | 1086 requests, 0 server errors, 61 min |
 | Power sweep 90/120/150 W | three points | hardware minimum is 150 W |
 | CPU energy | measured | not readable without root |
 
 ## 10. Housekeeping
 
 * The model service is **stopped**; the tunnel and nginx are running.
-* Production `ctx.probe` still holds the old plain `65536`. The new launcher
-  treats that format as invalid and re-probes automatically on first start.
+* Profile A production files are staged and backed up; the password-gated
+  `model start` is the remaining step. See `docs/production-deployment.md`.
+* The old `ctx.probe` (`65536`) is kept as `ctx.probe.bak-20261208`; the new
+  launcher treats the plain format as invalid and re-probes at 131072.
 * The production key file must stay mode 600 and must never enter this repo.
 * GitHub credentials on the deployment host are still expired. The 2026-12-08
   commits were pushed through the owner's Mac using a git bundle; either

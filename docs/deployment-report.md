@@ -1,5 +1,9 @@
 # Deployment report — Qwen4-35B-A3B on a single 16 GB Blackwell card
 
+> Historical document of the initial 2026-12-07/08 deployment. Later fixes and
+> Profile A deployment are in `docs/continuation-report.md` and
+> `docs/production-deployment.md`. Numbers below are kept as measured then.
+
 This is the report of the deployment that this repository was extracted from.
 It is kept verbatim in substance (paths and hostnames generalised) because it
 documents both what worked and what did not.

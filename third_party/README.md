@@ -52,6 +52,16 @@ reproducible and licensing stays clear.
   `bf16-bf16`, `f8_e4m3-f8_e4m3`. An experimental build outside production adds
   `q8_0-q4_0` so a mixed main KV cache does not fall back to F16 conversion.
 
+## Qwen4 chat template
+
+* Source: the `tokenizer.chat_template` embedded in the Qwen4 GGUF (Apache-2.0).
+* File: `config/chat-template-qwen4.jinja`.
+* Modification: one block, so an explicit `reasoning_effort=off` disables thinking
+  instead of raising `Conflicting thinking settings`. No other template logic was
+  changed. SHA-256 of the shipped file:
+  `38b57388ac2e2d18f6ed38d5366e7cc8210d1d8376e390404ea5eddd675a34f7`.
+* Used by production via `--chat-template-file`.
+
 ## Model weights
 
 | Repo | Revision | Licence |
