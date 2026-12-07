@@ -22,9 +22,25 @@ export CUDA_VISIBLE_DEVICES="$GPU_UUID"
 export CUDA_DEVICE_ORDER=PCI_BUS_ID
 
 PROBE="${SERVE_HOME}/ctx.probe"   # remembers the last context size that loaded
+PROBE_VERSION=2
 
-# fit <ctx>: try to start a throwaway server at <ctx>; 0 = it loads, 1 = it does not
+# Fingerprint everything that can change the VRAM requirement. A cached context
+# is only reused when the GPU, model file, engine binary, KV types and
+# speculation parameters are all unchanged. This prevents a stale 64K/128K
+# decision from surviving an engine or model swap.
+file_sig() {
+  # path, size and mtime; cheap and sufficient for "file changed"
+  stat -Lc '%n:%s:%Y' "$1" 2>/dev/null || printf '%s:missing' "$1"
+}
+FINGERPRINT_INPUT="$PROBE_VERSION|$GPU_UUID|$(file_sig "$MODEL_FILE")|$(file_sig "$SERVER_BIN")|$("$SERVER_BIN" --version 2>/dev/null | head -1)|kv=$KV_TYPE_K/$KV_TYPE_V|spec=${SPEC_ENABLED:-1}/${SPEC_N_MAX:-3}/${SPEC_DRAFT_TYPE_K:-f16}/${SPEC_DRAFT_TYPE_V:-f16}/${SPEC_DRAFT_N_UBATCH:-0}|ctx=${CTX_LADDER:-}"
+FINGERPRINT=$(printf '%s' "$FINGERPRINT_INPUT" | sha256sum | cut -d' ' -f1)
+
+# fit <ctx>: try to start a throwaway server at <ctx>; 0 = it loads, 1 = it does not.
+# On success FIT_VRAM_MIB is the VRAM used by the loaded model, used as a later
+# sanity check before reusing the cached value.
+FIT_VRAM_MIB=0
 fit() {
+  local pid i vram
   timeout 150 "$SERVER_BIN" -m "$MODEL_FILE" -ngl 99 -fa on \
     -c "$1" -ctk "$KV_TYPE_K" -ctv "$KV_TYPE_V" --parallel 1 \
     --spec-type draft-mtp --spec-draft-n-max "$SPEC_N_MAX" \
@@ -33,16 +49,25 @@ fit() {
     ${SPEC_DRAFT_N_UBATCH:+--spec-draft-n-ubatch "$SPEC_DRAFT_N_UBATCH"} \
     --host 127.0.0.1 --port 8098 --jinja -t "$THREADS" --no-webui \
     > /tmp/model-serve-probe.log 2>&1 &
-  local pid=$! i
+  pid=$!
   for i in $(seq 1 50); do
-    grep -q "listening on http" /tmp/model-serve-probe.log 2>/dev/null && {
-      kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; return 0; }
-    grep -q "failed to create MTP context\|out of memory" /tmp/model-serve-probe.log 2>/dev/null && {
-      kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; return 1; }
-    kill -0 "$pid" 2>/dev/null || return 1
+    if grep -q "listening on http" /tmp/model-serve-probe.log 2>/dev/null; then
+      vram=$(nvidia-smi -i "$GPU_UUID" --query-gpu=memory.used --format=csv,noheader,nounits 2>/dev/null | tr -d ' ')
+      FIT_VRAM_MIB=${vram:-0}
+      kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; return 0
+    fi
+    if grep -q "failed to create MTP context\|out of memory" /tmp/model-serve-probe.log 2>/dev/null; then
+      kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; return 1
+    fi
+    kill -0 "$pid" 2>/dev/null || { wait "$pid" 2>/dev/null; return 1; }
     sleep 1
   done
   kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; return 1
+}
+
+# Current free VRAM. Returns empty when nvidia-smi is unavailable.
+gpu_free_mib() {
+  nvidia-smi -i "$GPU_UUID" --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null | tr -d ' '
 }
 
 SPEC=""
@@ -55,16 +80,41 @@ if [ "${SPEC_ENABLED:-1}" = "1" ] && [ "${QWEN4_NO_SPEC:-0}" != "1" ]; then
 fi
 
 CTX=""
+cache_ok=0
 if [ "${QWEN4_NO_SPEC:-0}" = "1" ]; then
   CTX="$CTX_NO_SPEC"
 elif [ -s "$PROBE" ] && [ "${QWEN4_FORCE_PROBE:-0}" != "1" ]; then
-  CTX=$(cat "$PROBE")
-  echo "model-serve: spec=mtp ctx=$CTX (cached)"
-else
+  read -r cached_ver cached_fp cached_ctx cached_vram < "$PROBE" || true
+  if [ "${cached_ver:-}" = "v$PROBE_VERSION" ] && [ "${cached_fp:-}" = "$FINGERPRINT" ] \
+     && [[ "${cached_ctx:-}" =~ ^[0-9]+$ ]]; then
+    free=$(gpu_free_mib)
+    need=$(( ${cached_vram:-0} + ${GPU_CACHE_HEADROOM_MIB:-256} ))
+    if [ -z "$free" ] || [ "${cached_vram:-0}" -eq 0 ] || [ "$free" -ge "$need" ]; then
+      CTX="$cached_ctx"
+      cache_ok=1
+      echo "model-serve: spec=mtp ctx=$CTX (cached, fp=${FINGERPRINT:0:12}, vram=${cached_vram:-?}MiB)"
+    else
+      echo "model-serve: cached ctx=$cached_ctx needs ${need}MiB free, only ${free}MiB; re-probing" >&2
+    fi
+  else
+    echo "model-serve: probe cache fingerprint changed; re-probing" >&2
+  fi
+fi
+
+if [ "$cache_ok" = 0 ] && [ "${QWEN4_NO_SPEC:-0}" != "1" ]; then
   for c in $CTX_LADDER; do
-    if fit "$c"; then CTX=$c; echo "$c" > "$PROBE"; break; fi
+    if fit "$c"; then
+      CTX=$c
+      printf 'v%s %s %s %s\n' "$PROBE_VERSION" "$FINGERPRINT" "$c" "${FIT_VRAM_MIB:-0}" > "$PROBE"
+      break
+    fi
   done
-  [ -n "$CTX" ] || { echo "model-serve: nothing fits with MTP, using 32768" >&2; CTX=32768; }
+  if [ -n "$CTX" ]; then
+    echo "model-serve: spec=mtp ctx=$CTX (probed, vram=${FIT_VRAM_MIB:-?}MiB)"
+  else
+    echo "model-serve: nothing fits with MTP, using 32768" >&2
+    CTX=32768
+  fi
 fi
 
 echo "model-serve: spec=${SPEC:-off} ctx=$CTX"
