@@ -35,7 +35,7 @@ never committed.
 | `/usr/local/sbin/model-start` | `261a701d6eb3a82c7b0bda0ad34bc247f37763f53292ac8d9bbf1fb27190ea9f` | unchanged root-owned |
 | `/usr/local/sbin/model-stop` | `cf0c777d7781297650309af36390d88b2162c24b81cde762ce5d9444e2bf082e` | unchanged root-owned |
 
-Repository commit for this deployment: `<FINAL_COMMIT>`.
+Repository commit for this deployment: `0351b527caf7bfea17c21175fc803ba1cfeb38f8`.
 
 The repository files that correspond to the production copies are
 `scripts/serve.sh`, `scripts/model`, `config/chat-template-qwen4.jinja` and
