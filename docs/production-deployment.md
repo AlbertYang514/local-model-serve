@@ -12,9 +12,9 @@ production start is the remaining step.**
 | Model | Qwen4-35B-A3B GSQ-RCO Q2_K_XL, n-gram BF16 |
 | GPU | RTX 5060 Ti 16 GB, full UUID in the machine-local env file |
 | Context | 131072 default |
-| Main KV | K `q8_0`, V `q4_0` |
+| Main KV | K `q4_0`, V `q4_0` (current profile; earlier 121–159 measurements used Q8_0 K/Q4_0 V) |
 | MTP | on, `--spec-draft-n-max 2` |
-| MTP KV | `q8_0 / q8_0` |
+| MTP KV | `q4_0 / q4_0` (current profile; earlier measurements used Q8_0) |
 | MTP draft ubatch | 64 |
 | Reasoning | `low` by default; patched template makes `off` valid |
 | Power limit | unchanged at 150 W |
@@ -62,7 +62,7 @@ runtime  :
   ctx=131072
   mtp=on
   spec=--spec-type draft-mtp ...
-  kv=q8_0/q4_0
+  kv=q4_0/q4_0
   template=/home/<user>/apps/qwen-api/chat-template-qwen4.jinja
   base_url=<public-base-url>
   state=ready

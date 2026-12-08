@@ -15,7 +15,7 @@
 - **Auto Profile**：默认 128K，超过 131,072 总预算自动切 1M，5 秒驻留后短请求回切 128K。
 - **统一 1M 容量**：`/v1/models` 始终返回 `n_ctx=1048576`；超过 1M 预算返回 HTTP 400。
 - **真实长上下文**：1,039,856 tokens 双针召回（25%/75% 深度）全部命中。
-- **128K 高性能模式**：短上下文生成 **121–159 tok/s**，106K 深度约 69 tok/s。
+- **128K 高性能模式**：短上下文生成 **121–159 tok/s**，106K 深度约 69 tok/s（旧 Q8_0 K/Q4_0 V 测量配置；当前 Profile 已统一 Q4_0）。
 - **1M 模式**：实测显存 **15.11 GB**，prefill **300.2 tok/s**，decode **12.8 tok/s**，MTP 接受率 77.8%。
 - **跨 Profile 缓存迁移**：128K→1M 命中 5,678 tokens、仅重算 19；1M→128K 命中 5,664 tokens、仅重算 19。
 - **CPU/GPU 异构推理**：专家、PLE 表、1M 模式输出矩阵按需放在 CPU。
@@ -31,7 +31,9 @@
 
 ### 128K 高性能模式（默认启动）
 
-配置：`ctx=131072`，Q8_0 K / Q4_0 V，Q8_0 draft KV，MTP n-max 2，单 slot。
+配置：`ctx=131072`，**Q4_0 K / Q4_0 V**，Q4_0 draft KV，MTP n-max 2，单 slot（当前 Profile）。
+
+> 测量配置说明：本节 121–159 tok/s、106K 69 tok/s、约 15.5 GB 的数据来自统一前的 **Q8_0 K / Q4_0 V + Q8_0 draft** 配置；当前 128K Profile 为保证跨 Profile 状态兼容已统一为 Q4_0/Q4_0，未重新跑分。
 
 | 短上下文任务（512 tokens） | decode tok/s |
 |---|---:|
@@ -47,7 +49,7 @@
 | 64K | 62.8 | 86.8 |
 | ~106K | 49.0 | 69.3 |
 
-约 100K prompt 的 prefill 约 2,294 tok/s；128K + MTP 显存约 15.5 GB。
+约 100K prompt 的 prefill 约 2,294 tok/s；128K + MTP 显存约 15.5 GB（旧 Q8/Q4 测量配置）。
 
 ### 1M 超长上下文模式
 
@@ -69,7 +71,7 @@
 
 ### 中间档
 
-512K + MTP + 3 GiB 专家缓存（Q8_0 K / Q4_0 V）：64K 683.8/47.6，250K 690.9/37.2，500K 633.4/25.8 tok/s，显存 14.9 GB。
+512K + MTP + 3 GiB 专家缓存（Q8_0 K / Q4_0 V，测量配置）：64K 683.8/47.6，250K 690.9/37.2，500K 633.4/25.8 tok/s，显存 14.9 GB。
 
 256K 无 MTP：64K 778.7/43.3，250K 753.3/24.4 tok/s，显存 6.0 GB。
 
@@ -96,7 +98,7 @@ reverse SSH tunnel  (systemd, Restart=always)
    │  -R 127.0.0.1:18000 → 127.0.0.1:8000
    ▼
 auto/serve.py  127.0.0.1:8000   (systemd --user, MemoryMax=64G, no swap)
-   ├─ 128K child  127.0.0.1:8101   (default; q8_0/q4_0, MTP)
+   ├─ 128K child  127.0.0.1:8101   (default; q4_0/q4_0, MTP)
    ├─ 1M child    127.0.0.1:8102   (on demand; q4_0/q4_0, --cpu-moe, output CPU)
    └─ tmpfs/handover.bin           (RAM slot snapshot, ≤4 GiB)
 ```
@@ -231,7 +233,7 @@ Clients see one model ID, one API endpoint, and a 1M context capacity. The servi
 - **Auto Profile** — 128K default, 1M above the 131,072 total budget, back to 128K after a 5 s dwell.
 - **Unified 1M capacity** — `/v1/models` always reports `n_ctx=1048576`; over-budget requests return HTTP 400.
 - **Real long context** — a 1,039,856-token prompt recalls both needles (25% / 75%).
-- **128K mode** — 121–159 tok/s short-context decode, ~69 tok/s at ~106K.
+- **128K mode** — 121–159 tok/s short-context decode, ~69 tok/s at ~106K (measured with the earlier Q8_0 K/Q4_0 V config; the current profile is Q4_0/Q4_0).
 - **1M mode** — 15.11 GB VRAM, 300.2 tok/s prefill, 12.8 tok/s decode, 77.8% MTP acceptance.
 - **Cross-profile cache migration** — 128K→1M reuses 5,678 tokens and recomputes 19; 1M→128K reuses 5,664 and recomputes 19.
 - **CPU/GPU hybrid** — experts, PLE table, and the 1M output matrix can live on the CPU.
@@ -247,7 +249,9 @@ Same host: RTX 5060 Ti 16 GB, Ryzen 9 9950X, 123 GiB RAM, Ubuntu 24.04, CUDA 13,
 
 ### 128K high-performance mode (default)
 
-`ctx=131072`, Q8_0 K / Q4_0 V, Q8_0 draft KV, MTP n-max 2.
+`ctx=131072`, **Q4_0 K / Q4_0 V**, Q4_0 draft KV, MTP n-max 2 (current profile).
+
+> Measurement config: the 121–159 tok/s, 69 tok/s at ~106K, and ~15.5 GB figures below were measured with **Q8_0 K / Q4_0 V + Q8_0 draft** before the profiles were unified. The current 128K profile uses Q4_0/Q4_0 for cross-profile state compatibility and has not been re-benchmarked.
 
 | Task (512 tokens) | decode tok/s |
 |---|---:|
@@ -263,7 +267,7 @@ Same host: RTX 5060 Ti 16 GB, Ryzen 9 9950X, 123 GiB RAM, Ubuntu 24.04, CUDA 13,
 | 64K | 62.8 | 86.8 |
 | ~106K | 49.0 | 69.3 |
 
-Prefill at ~100K is ~2,294 tok/s; 128K + MTP uses ~15.5 GB.
+Prefill at ~100K is ~2,294 tok/s; 128K + MTP uses ~15.5 GB (earlier Q8/Q4 measurement config).
 
 ### 1M mode
 
@@ -285,7 +289,7 @@ Short-context decode in 1M mode (512 tokens): Chinese 36.5, English 40.0, code 4
 
 ### Intermediate settings
 
-512K + MTP + 3 GiB expert cache (Q8_0 K / Q4_0 V): 64K 683.8/47.6, 250K 690.9/37.2, 500K 633.4/25.8 tok/s, 14.9 GB.
+512K + MTP + 3 GiB expert cache (Q8_0 K / Q4_0 V, measurement config): 64K 683.8/47.6, 250K 690.9/37.2, 500K 633.4/25.8 tok/s, 14.9 GB.
 
 256K without MTP: 64K 778.7/43.3, 250K 753.3/24.4 tok/s, 6.0 GB.
 
@@ -312,7 +316,7 @@ reverse SSH tunnel  (systemd, Restart=always)
    │  -R 127.0.0.1:18000 → 127.0.0.1:8000
    ▼
 auto/serve.py  127.0.0.1:8000   (systemd --user, MemoryMax=64G, no swap)
-   ├─ 128K child  127.0.0.1:8101   (default; q8_0/q4_0, MTP)
+   ├─ 128K child  127.0.0.1:8101   (default; q4_0/q4_0, MTP)
    ├─ 1M child    127.0.0.1:8102   (on demand; q4_0/q4_0, --cpu-moe, output CPU)
    └─ tmpfs/handover.bin           (RAM slot snapshot, ≤4 GiB)
 ```

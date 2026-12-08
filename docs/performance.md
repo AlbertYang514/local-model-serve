@@ -1,3 +1,5 @@
+> **128K measurement config:** the 121–159 tok/s, 69.3 tok/s at ~106K and ~15.5 GB figures in the 128K sections were measured with **Q8_0 K / Q4_0 V + Q8_0 draft** (Profile A). The current 128K profile uses **Q4_0 K/V + Q4_0 draft** for cross-profile state compatibility and has not been re-benchmarked. The 1M figures use Q4_0/Q4_0 and match the current 1M profile.
+
 > **2026-12-08:** production now runs the Auto Profile supervisor described at the end of this document. The earlier Profile A / 128K-only sections are kept as measurement history.
 
 # Performance — measured results
