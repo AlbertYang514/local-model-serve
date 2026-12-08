@@ -8,7 +8,7 @@ Wants=network-online.target
 Type=simple
 # Adjust these three to your layout; everything else is tuning that was verified
 # on a 16 GB Blackwell card.
-ExecStart=/opt/model-serve/serve.sh
+ExecStart=/opt/model-serve/auto/run.sh
 WorkingDirectory=/opt/model-serve
 Restart=no
 TimeoutStartSec=900

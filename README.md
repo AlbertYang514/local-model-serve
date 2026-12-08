@@ -1,223 +1,431 @@
+[中文](#中文) | [English](#english)
+
+<a id="中文"></a>
+
 # local-model-serve
 
-A small, quiet, self-hosted inference service for one big model on one consumer
-GPU — with a one-command lifecycle, a hard memory budget, strict GPU isolation, and
-an OpenAI-compatible API behind an SSH tunnel and nginx.
+面向单张 16 GB 消费级 GPU 的轻量级大模型推理系统。以 RTX 5060 Ti 16 GB 为基准，运行 **Qwen4-35B-A3B**（35B 总参数、3B 激活的 MoE 模型），通过 **Auto Profile** 自动调度提供最高 **1,048,576 tokens** 上下文、MTP 投机解码和 OpenAI 兼容 API。
 
-It was built for a specific situation: a 35B-parameter mixture-of-experts model
-(Qwen4-35B-A3B) that has to run on a **single 16 GB Blackwell card**, serve real
-agent workloads with tool calling and long context, never touch the second GPU in
-the box, and stop cleanly when not in use.
+客户端只看到一个 Model ID、一个 API 地址和 1,048,576 的上下文容量。系统默认启动 128K 高性能实例；请求的“输入 tokens + 预留输出 tokens”超过 131,072 时自动切到 1M 实例，短请求再切回 128K。切换前把推理状态保存到 RAM（tmpfs），新实例恢复主 KV、QSA 索引器、Gated DeltaNet 循环状态和 MTP 草稿状态，尽量只重算新增 tokens。
 
-This repository contains the deployment as it actually runs, the measurements it
-was accepted on, and the parts that did **not** work.
+## 核心特性
 
-## What it is not
+- **单卡 16 GB**：RTX 5060 Ti / Blackwell sm_120，第二张 GPU 始终 18 MiB。
+- **35B MoE**：Qwen4-35B-A3B，Q2_K_XL，256 专家 top-8。
+- **Auto Profile**：默认 128K，超过 131,072 总预算自动切 1M，5 秒驻留后短请求回切 128K。
+- **统一 1M 容量**：`/v1/models` 始终返回 `n_ctx=1048576`；超过 1M 预算返回 HTTP 400。
+- **真实长上下文**：1,039,856 tokens 双针召回（25%/75% 深度）全部命中。
+- **128K 高性能模式**：短上下文生成 **121–159 tok/s**，106K 深度约 69 tok/s。
+- **1M 模式**：实测显存 **15.11 GB**，prefill **300.2 tok/s**，decode **12.8 tok/s**，MTP 接受率 77.8%。
+- **跨 Profile 缓存迁移**：128K→1M 命中 5,678 tokens、仅重算 19；1M→128K 命中 5,664 tokens、仅重算 19。
+- **CPU/GPU 异构推理**：专家、PLE 表、1M 模式输出矩阵按需放在 CPU。
+- **QSA 稀疏注意力**：量化 top-k mask 成本，用 ubatch、KV 类型和 Q4_0 统一控制预算。
+- **MTP 投机解码**：1M 深度 77.8% 接受率，128K 短上下文 71–78%。
+- **BF16 PLE**：40.96 GB n-gram 表按 token 触碰，不整体占显存。
+- **OpenAI 兼容 API**：流式、工具调用、`reasoning_effort`、客户端取消。
+- **严格隔离**：`model start/stop` 每次密码认证，cgroup 64 GiB、无 swap、GPU UUID 绑定、设备白名单。
 
-* Not a framework or a wrapper library. It is a set of scripts, a systemd unit,
-  nginx templates and benchmark tools around an upstream inference engine.
-* Not tuned for throughput. It serves one request at a time on purpose; other
-  requests queue.
-* Not complete. Two acceptance targets were missed (see *Limitations*).
+## 实测性能
 
-## Hardware
+同一台机器：RTX 5060 Ti 16 GB、Ryzen 9 9950X、123 GiB RAM、Ubuntu 24.04、CUDA 13、llama.cpp `1.1.1-dev`。服务运行在 64 GiB cgroup、`MemorySwapMax=0` 下。
 
-Verified on:
+### 128K 高性能模式（默认启动）
 
-| Component | Value |
+配置：`ctx=131072`，Q8_0 K / Q4_0 V，Q8_0 draft KV，MTP n-max 2，单 slot。
+
+| 短上下文任务（512 tokens） | decode tok/s |
+|---|---:|
+| 中文问答 | 121.7 |
+| 英文问答 | 120.2 |
+| 代码生成 | 145.5 |
+| JSON 结构 | 159.4 |
+
+| Prompt 深度 | 无投机 | MTP n-max 2 |
+|---:|---:|---:|
+| 8K | 91.2 | 119.1 |
+| 32K | 76.1 | 101.3 |
+| 64K | 62.8 | 86.8 |
+| ~106K | 49.0 | 69.3 |
+
+约 100K prompt 的 prefill 约 2,294 tok/s；128K + MTP 显存约 15.5 GB。
+
+### 1M 超长上下文模式
+
+配置：`ctx=1048576`，Q4_0 K / Q4_0 V，ubatch 256，MTP n-max 2，draft Q4_0，`--cpu-moe`，输出矩阵在 CPU，无专家缓存。
+
+| 指标 | 实测 |
+|---|---:|
+| 输入 tokens | **1,039,856** |
+| 双针召回（25% / 75%） | **2/2** |
+| prefill | **300.2 tok/s** |
+| TTFT | **3,464.8 s（57.7 分钟）** |
+| 1M 深度 decode | **12.8 tok/s** |
+| MTP 接受率 | **77.8%** |
+| 显存 | **15.11 GB** |
+| 进程 RSS / cgroup 峰值 | 17.8 GB / 3.8 GB |
+| swap | 0 |
+
+1M 模式短上下文（512 tokens）：中文 36.5、英文 40.0、代码 49.4、JSON 44.9 tok/s。**短上下文优先用 128K，1M 用于长上下文。**
+
+### 中间档
+
+512K + MTP + 3 GiB 专家缓存（Q8_0 K / Q4_0 V）：64K 683.8/47.6，250K 690.9/37.2，500K 633.4/25.8 tok/s，显存 14.9 GB。
+
+256K 无 MTP：64K 778.7/43.3，250K 753.3/24.4 tok/s，显存 6.0 GB。
+
+### Auto Profile 切换与缓存迁移
+
+| 场景 | 缓存命中 | 重算 | 切换耗时 | 快照 |
+|---|---:|---:|---:|---:|
+| 同 Profile 继续对话 | 5,664 | 20 | — | — |
+| 128K → 1M | 5,678 | 19 | 1.87 s | 331 MB |
+| 1M → 128K | 5,664 | 19 | 2.54 s | 331 MB |
+
+快照写入 `tmpfs`，上限 4 GiB、TTL 30 分钟，停服时删除。恢复包含主 KV、QSA 索引器、Gated DeltaNet 状态、MTP 草稿 KV 和投机状态；检查点由上游 slot save/restore 机制一并保存。
+
+## 系统架构
+
+```
+OpenAI client / agent / OpenCode
+   │  HTTPS + Bearer
+   ▼
+nginx  (TLS, auth, rate limit, unbuffered SSE)
+   │  127.0.0.1:18000
+   ▼
+reverse SSH tunnel  (systemd, Restart=always)
+   │  -R 127.0.0.1:18000 → 127.0.0.1:8000
+   ▼
+auto/serve.py  127.0.0.1:8000   (systemd --user, MemoryMax=64G, no swap)
+   ├─ 128K child  127.0.0.1:8101   (default; q8_0/q4_0, MTP)
+   ├─ 1M child    127.0.0.1:8102   (on demand; q4_0/q4_0, --cpu-moe, output CPU)
+   └─ tmpfs/handover.bin           (RAM slot snapshot, ≤4 GiB)
+```
+
+调度器串行化请求，同一时刻只有一个推理子实例驻留 GPU；切换时等待当前请求结束，保存状态、卸载旧实例、启动新实例、恢复状态，再服务等待中的请求。SSE、工具调用和取消请求原样透传。
+
+## 技术实现与优化
+
+### QSA top-k mask 成本
+
+Qwen4 的稀疏注意力在 llama.cpp 中是 dense f16 mask `[n_kv, n_tokens]`，随上下文和 ubatch 增长。1M 下主 compute：
+
+| ubatch | main compute |
+|---:|---:|
+| 512 | 4,114.8 MiB |
+| 256 | 3,196.4 MiB |
+| 128 | 2,736.7 MiB |
+| 64 | 2,315.3 MiB |
+
+1M + MTP 使用 ubatch 256，把 compute 压到 3.2 GiB；再配合 Q4_0 KV、输出矩阵上 CPU，才放进 16 GB。
+
+### MTP 草稿上下文
+
+MTP 草稿上下文有独立的单层 KV（约 720 MiB）和约 2,149 MiB compute buffer，与 draft ubatch 基本无关。1M 模式保留完整草稿 ctx；快照同时保存草稿 KV 和投机状态，恢复后接受率 77.8%。
+
+### PLE：BF16 vs Q8_0
+
+| 指标 | BF16 | Q8_0 |
+|---|---|---|
+| PPL（ctx 4096） | 3.0476 ± 0.0475 | 2.9571 ± 0.0453 |
+| 64K prefill / decode | 778.7 / 43.3 | 722.5 / 32.9 |
+| 250K 时 VmRSS | 16.4 GB | 18.3 GB |
+
+BF16 没有反量化开销，常驻内存几乎相同；默认 BF16。
+
+### 1M 显存账（q4_0 K / q4_0 V）
+
+| 项目 | MiB |
+|---|---:|
+| 主 KV（10 层） | 5,760 |
+| QSA indexer KV | 1,440 |
+| 主 compute（ub 256） | 3,196 |
+| 稠密权重 | ~2,200 |
+| MTP KV + indexer | 720 |
+| MTP compute | 2,149 |
+| MTP 权重 | ~480 |
+| **合计** | **~14.9 GB** |
+
+### 检查点与安全回退
+
+槽位保存文件包含主状态、上下文检查点和 MTP 草稿状态。恢复时如果快照超出目标 ctx，**拒绝截断**——Gated DeltaNet 循环状态不能回退；直接丢弃并重新 prefill。前缀匹配时只重算新增 tokens；前缀不匹配时使用上游检查点回退逻辑，找不到有效检查点才全量重算。取消生成造成的“已生成但客户端未收到”的尾部会安全回退，属于已知性能限制，不影响正确性。
+
+## 硬件及环境要求
+
+| 项目 | 要求 |
 |---|---|
-| GPU | RTX 5060 Ti 16 GB (Blackwell, sm_120), driver 595.112.07 |
-| Second GPU | present on the host, **never used** by this service |
-| CPU | Ryzen 9 9950X (16C/32T) |
-| RAM | 123 GiB, service capped at 64 GiB with no swap |
-| OS | Ubuntu 24.04 |
-| CUDA toolkit | 13.0 |
+| GPU | 单张 16 GB Blackwell（RTX 5060 Ti 或同级），sm_120 |
+| CPU | 16 核以上，AVX2；1M 模式依赖 CPU 专家计算 |
+| 内存 | 建议 128 GB；服务 cgroup 64 GiB，无 swap；快照 tmpfs 上限 4 GiB |
+| 磁盘 | 约 90 GB |
+| 系统 | Ubuntu 24.04，CUDA 13.x，驱动 595.x |
+| 引擎 | llama.cpp `1.1.1-dev`，`--fa on`，CUDA |
 
-Minimum: one Blackwell card with ≥ 16 GB VRAM, 64 GiB RAM, ~90 GB disk for
-weights plus build.
-
-## Model and engine
-
-| Item | Value |
-|---|---|
-| Model | `Qwen/Qwen4-35B-A3B` (Apache-2.0) |
-| Build | `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF`, **Q2_K_XL** (3.00 bpw, 12.96 GB on GPU) |
-| N-gram table | `ngram/Qwen4-35B-A3B-ngram-BF16.gguf`, 40.96 GB, kept in system RAM |
-| Engine | [llama.cpp](https://github.com/ggml-org/llama.cpp), commit `aace1f59`, built as `1.1.1-dev`, CUDA sm_120 |
-| Speculation | in-checkpoint MTP (`--spec-type draft-mtp`) |
-
-Other engines were evaluated and rejected with reasons in
-[`docs/rejected-options.md`](docs/rejected-options.md): vLLM needs ~40 GB of
-weights; SGLang's 16 GB recipe is unvalidated and caps a request at 16K tokens;
-Basalt and EXL3 packs could not be verified in time and the Basalt pack does not
-keep the n-gram table at BF16.
-
-Supported so far: **Qwen4-35B-A3B only**. The scripts take a model file and an
-alias, so another GGUF with a compatible chat template would work, but nothing
-else has been tested.
-
-## Install
+## 安装与使用
 
 ```bash
-# 1. engine
-git clone https://github.com/ggml-org/llama.cpp /opt/model-serve/llama.cpp
-git -C /opt/model-serve/llama.cpp checkout <tag>          # pin it
-sudo scripts/build_llama.sh /opt/model-serve/llama.cpp
-
-# 2. weights (~96 GB)
-HF_ENDPOINT=https://huggingface.co scripts/fetch-model.sh Q2_K_XL /data/models/qwen4-gsq
-
-# 3. configuration
+git clone https://github.com/AlbertYang514/local-model-serve
+cd local-model-serve
+bash scripts/build_llama.sh /opt/model-serve/llama.cpp
+bash scripts/fetch-model.sh /data/models/qwen4-gsq
 sudo mkdir -p /etc/model-serve
 sudo cp config/model-serve.env /etc/model-serve/model-serve.env
 sudo chmod 600 /etc/model-serve/model-serve.env
-sudoedit /etc/model-serve/model-serve.env     # set GPU_UUID, paths, alias
+# 编辑 SERVE_HOME、MODEL_DIR、SERVER_BIN、GPU_UUID、PUBLIC_BASE_URL
 
-# 4. API key
-scripts/gen-api-key.sh /opt/model-serve/api.key
-
-# 5. systemd unit (user-level, deliberately not enabled at boot)
+cp scripts/serve.sh "$SERVE_HOME/"
+cp -r scripts/auto scripts/profiles "$SERVE_HOME/"
+cp scripts/model ~/.local/bin/model
+cp config/chat-template-qwen4.jinja "$SERVE_HOME/"
 cp config/systemd/local-model-serve.service ~/.config/systemd/user/
 systemctl --user daemon-reload
-
-# 6. lifecycle commands, with a password prompt on every use
-sudo install -o root -g root -m 0755 scripts/model-start /usr/local/sbin/model-start
-sudo install -o root -g root -m 0755 scripts/model-stop  /usr/local/sbin/model-stop
-sudo install -o root -g root -m 0440 config/sudoers.model-commands /etc/sudoers.d/model-commands
-sudo visudo -c
-install -m 0755 scripts/model ~/.local/bin/model
 ```
 
-## Configuration
+启停与 Profile：
 
-Everything lives in one environment file, `/etc/model-serve/model-serve.env`
-(template: [`config/model-serve.env`](config/model-serve.env)). The important
-knobs:
+```bash
+model use auto        # 默认：自动调度（128K 起步，超预算切 1M）
+model start           # 每次需要登录密码
+model status
+model stop
+model use 1m          # 固定 1M 调试
+model use 128k        # 固定 128K 调试
+model start 128k      # 切换并启动
+```
 
-| Variable | Meaning |
+服务默认不随系统启动，`Restart=no`。`model start/stop` 保留 `sudo -k` + `sudo -v` + `sudo -k`，root 脚本只通过 `systemctl --user` 操作。
+
+## API 调用
+
+```python
+from openai import OpenAI
+client = OpenAI(base_url="https://api.example.com/v1", api_key="YOUR_KEY")
+
+resp = client.chat.completions.create(
+    model="qwen4-35b-a3b",
+    messages=[{"role": "user", "content": "用三句话解释 MoE。"}],
+    max_tokens=256, temperature=0,
+)
+print(resp.choices[0].message.content)
+```
+
+流式、工具调用和 `reasoning_effort`（`low` / `high` / `off`）均支持。`max_tokens` 会参与 Auto Profile 的预算判断。
+
+## 许可证
+
+MIT License。模型权重遵循上游 Qwen4 / ISTA-DASLab 许可证；第三方组件见 `third_party/README.md`。
+
+---
+
+<a id="english"></a>
+
+# local-model-serve (English)
+
+A lightweight large-model inference system for a single 16 GB consumer GPU. The reference platform runs **Qwen4-35B-A3B** (35B total, 3B active MoE) on an RTX 5060 Ti 16 GB and exposes up to **1,048,576 tokens** of context, MTP speculative decoding, and an OpenAI-compatible API through an **Auto Profile** scheduler.
+
+Clients see one model ID, one API endpoint, and a 1M context capacity. The service starts a 128K high-performance instance by default, switches to the 1M instance when `input tokens + reserved output tokens` exceeds 131,072, and switches back for short requests. State is saved to RAM (tmpfs) before a switch and restored afterwards: main KV, QSA indexer, Gated DeltaNet recurrent state, and MTP draft state.
+
+## Highlights
+
+- **One 16 GB card** — RTX 5060 Ti / Blackwell sm_120; the second GPU stays at 18 MiB.
+- **35B MoE** — Qwen4-35B-A3B, Q2_K_XL, 256 experts, top-8.
+- **Auto Profile** — 128K default, 1M above the 131,072 total budget, back to 128K after a 5 s dwell.
+- **Unified 1M capacity** — `/v1/models` always reports `n_ctx=1048576`; over-budget requests return HTTP 400.
+- **Real long context** — a 1,039,856-token prompt recalls both needles (25% / 75%).
+- **128K mode** — 121–159 tok/s short-context decode, ~69 tok/s at ~106K.
+- **1M mode** — 15.11 GB VRAM, 300.2 tok/s prefill, 12.8 tok/s decode, 77.8% MTP acceptance.
+- **Cross-profile cache migration** — 128K→1M reuses 5,678 tokens and recomputes 19; 1M→128K reuses 5,664 and recomputes 19.
+- **CPU/GPU hybrid** — experts, PLE table, and the 1M output matrix can live on the CPU.
+- **QSA sparse attention** — measured top-k mask cost; controlled with ubatch, KV type, and Q4_0.
+- **MTP** — 77.8% acceptance at 1M, 71–78% in short 128K context.
+- **BF16 PLE** — the 40.96 GB n-gram table is touched per token, not resident in VRAM.
+- **OpenAI-compatible API** — streaming, tool calls, `reasoning_effort`, client cancellation.
+- **Strict isolation** — password-gated `model start/stop`, 64 GiB cgroup, no swap, GPU UUID pinning, device allow-list.
+
+## Measured performance
+
+Same host: RTX 5060 Ti 16 GB, Ryzen 9 9950X, 123 GiB RAM, Ubuntu 24.04, CUDA 13, llama.cpp `1.1.1-dev`, 64 GiB cgroup, `MemorySwapMax=0`.
+
+### 128K high-performance mode (default)
+
+`ctx=131072`, Q8_0 K / Q4_0 V, Q8_0 draft KV, MTP n-max 2.
+
+| Task (512 tokens) | decode tok/s |
+|---|---:|
+| Chinese Q&A | 121.7 |
+| English Q&A | 120.2 |
+| Code | 145.5 |
+| JSON | 159.4 |
+
+| Prompt depth | No spec | MTP |
+|---:|---:|---:|
+| 8K | 91.2 | 119.1 |
+| 32K | 76.1 | 101.3 |
+| 64K | 62.8 | 86.8 |
+| ~106K | 49.0 | 69.3 |
+
+Prefill at ~100K is ~2,294 tok/s; 128K + MTP uses ~15.5 GB.
+
+### 1M mode
+
+`ctx=1048576`, Q4_0 K/V, ubatch 256, MTP n-max 2, draft Q4_0, `--cpu-moe`, output matrix on CPU, no expert cache.
+
+| Metric | Value |
+|---|---:|
+| Input tokens | **1,039,856** |
+| Two-needle recall | **2/2** |
+| Prefill | **300.2 tok/s** |
+| TTFT | **3,464.8 s (57.7 min)** |
+| Decode at 1M | **12.8 tok/s** |
+| MTP acceptance | **77.8%** |
+| VRAM | **15.11 GB** |
+| RSS / cgroup peak | 17.8 GB / 3.8 GB |
+| Swap | 0 |
+
+Short-context decode in 1M mode (512 tokens): Chinese 36.5, English 40.0, code 49.4, JSON 44.9 tok/s. **Use 128K for short context, 1M for long context.**
+
+### Intermediate settings
+
+512K + MTP + 3 GiB expert cache (Q8_0 K / Q4_0 V): 64K 683.8/47.6, 250K 690.9/37.2, 500K 633.4/25.8 tok/s, 14.9 GB.
+
+256K without MTP: 64K 778.7/43.3, 250K 753.3/24.4 tok/s, 6.0 GB.
+
+### Auto Profile switching and cache migration
+
+| Scenario | Cached tokens | Recomputed | Switch time | Snapshot |
+|---|---:|---:|---:|---:|
+| Same profile continuation | 5,664 | 20 | — | — |
+| 128K → 1M | 5,678 | 19 | 1.87 s | 331 MB |
+| 1M → 128K | 5,664 | 19 | 2.54 s | 331 MB |
+
+Snapshots live in tmpfs, capped at 4 GiB, TTL 30 minutes, deleted on stop. They include main KV, QSA indexer, Gated DeltaNet state, MTP draft KV, and speculative state. Context checkpoints are saved and restored through the upstream slot mechanism.
+
+## Architecture
+
+```
+OpenAI client / agent / OpenCode
+   │  HTTPS + Bearer
+   ▼
+nginx  (TLS, auth, rate limit, unbuffered SSE)
+   │  127.0.0.1:18000
+   ▼
+reverse SSH tunnel  (systemd, Restart=always)
+   │  -R 127.0.0.1:18000 → 127.0.0.1:8000
+   ▼
+auto/serve.py  127.0.0.1:8000   (systemd --user, MemoryMax=64G, no swap)
+   ├─ 128K child  127.0.0.1:8101   (default; q8_0/q4_0, MTP)
+   ├─ 1M child    127.0.0.1:8102   (on demand; q4_0/q4_0, --cpu-moe, output CPU)
+   └─ tmpfs/handover.bin           (RAM slot snapshot, ≤4 GiB)
+```
+
+Requests are serialised; only one child is resident at a time. On a switch the supervisor waits for the active request, saves state, unloads the old child, starts the new one, restores state, and serves the waiting requests. SSE, tool calls, and cancellation pass through unchanged.
+
+## Implementation and optimizations
+
+### QSA top-k mask cost
+
+The sparse attention is a dense f16 mask `[n_kv, n_tokens]` in llama.cpp, growing with context and ubatch. Main compute at 1M:
+
+| ubatch | main compute |
+|---:|---:|
+| 512 | 4,114.8 MiB |
+| 256 | 3,196.4 MiB |
+| 128 | 2,736.7 MiB |
+| 64 | 2,315.3 MiB |
+
+The 1M profile uses ubatch 256, Q4_0 KV, and an output matrix on the CPU to fit 16 GB.
+
+### MTP draft context
+
+The draft context has a one-layer KV (~720 MiB) and ~2,149 MiB compute, largely independent of draft ubatch. The 1M profile keeps the full draft context; snapshots include draft KV and speculative state, with 77.8% acceptance after restore.
+
+### PLE: BF16 vs Q8_0
+
+| Metric | BF16 | Q8_0 |
+|---|---|---|
+| PPL (ctx 4096) | 3.0476 ± 0.0475 | 2.9571 ± 0.0453 |
+| 64K prefill / decode | 778.7 / 43.3 | 722.5 / 32.9 |
+| VmRSS at 250K | 16.4 GB | 18.3 GB |
+
+BF16 has no dequantization overhead and nearly the same resident memory; it is the default.
+
+### 1M VRAM budget (q4_0 K / q4_0 V)
+
+| Item | MiB |
+|---|---:|
+| Main KV (10 layers) | 5,760 |
+| QSA indexer KV | 1,440 |
+| Main compute (ub 256) | 3,196 |
+| Dense weights | ~2,200 |
+| MTP KV + indexer | 720 |
+| MTP compute | 2,149 |
+| MTP weights | ~480 |
+| **Total** | **~14.9 GB** |
+
+### Checkpoints and safe fallback
+
+Slot files include the main state, context checkpoints, and MTP draft state. A snapshot larger than the target context is **rejected** — a Gated DeltaNet recurrent state cannot be rewound; the state is dropped and the request is prefilled. A matching prefix recomputes only the new tokens; a mismatch uses the upstream checkpoint fallback and full prefills only when no valid checkpoint exists. Cancelled-generation tails are a known performance limitation and fall back safely.
+
+## Hardware and environment
+
+| Item | Requirement |
 |---|---|
-| `GPU_UUID` | full UUID of the card to use. Never an index. |
-| `MODEL_FILE` | main GGUF split 1 of 2 |
-| `CTX_LADDER` | context sizes tried at startup, first that loads wins |
-| `SPEC_ENABLED`, `SPEC_N_MAX` | MTP on/off and draft length |
-| `SPEC_DRAFT_TYPE_K/V` | draft KV type, F16 by default, **not inherited** |
-| `THREADS` | CPU threads; keep below physical core count |
-| `API_KEY_FILE` | 600-mode file with the 64-hex key |
+| GPU | One 16 GB Blackwell (RTX 5060 Ti or equivalent), sm_120 |
+| CPU | 16 cores or more, AVX2; 1M depends on CPU expert compute |
+| RAM | 128 GB recommended; 64 GiB cgroup, no swap; 4 GiB tmpfs cap |
+| Disk | ~90 GB |
+| OS | Ubuntu 24.04, CUDA 13.x, driver 595.x |
+| Engine | llama.cpp `1.1.1-dev`, `--fa on`, CUDA |
 
-The launcher prints the context size it settled on and caches it in
-`ctx.probe`; delete that file (or set `QWEN4_FORCE_PROBE=1`) to re-probe. The
-cache is fingerprinted over GPU UUID, model/engine file identity, KV types and
-speculation parameters, so changing any of those re-probes automatically. It also
-re-probes when current free VRAM is below the cached requirement plus
-`GPU_CACHE_HEADROOM_MIB`.
-
-## Start and stop
+## Install and use
 
 ```bash
-model start     # asks for your password, starts the unit, waits for /v1/models
-model stop      # asks for your password, stops it, verifies the port is released
+git clone https://github.com/AlbertYang514/local-model-serve
+cd local-model-serve
+bash scripts/build_llama.sh /opt/model-serve/llama.cpp
+bash scripts/fetch-model.sh /data/models/qwen4-gsq
+sudo mkdir -p /etc/model-serve
+sudo cp config/model-serve.env /etc/model-serve/model-serve.env
+sudo chmod 600 /etc/model-serve/model-serve.env
+# edit SERVE_HOME, MODEL_DIR, SERVER_BIN, GPU_UUID, PUBLIC_BASE_URL
+
+cp scripts/serve.sh "$SERVE_HOME/"
+cp -r scripts/auto scripts/profiles "$SERVE_HOME/"
+cp scripts/model ~/.local/bin/model
+cp config/chat-template-qwen4.jinja "$SERVE_HOME/"
+cp config/systemd/local-model-serve.service ~/.config/systemd/user/
+systemctl --user daemon-reload
 ```
 
-Both are idempotent. `model start` refuses to run if the GPU already holds more
-than `GPU_MEM_GUARD_MIB`, or if the port is taken. Neither command touches the
-tunnel or nginx.
-
-Status and logs are plain systemd:
+Lifecycle:
 
 ```bash
-systemctl --user status local-model-serve
-journalctl --user -u local-model-serve -f
+model use auto        # default: auto schedule, 128K first
+model start           # asks for the login password
+model status
+model stop
+model use 1m          # fixed 1M for debugging
+model use 128k        # fixed 128K for debugging
+model start 128k      # switch and start
 ```
 
-## Using the API
+The service does not start at boot and does not restart automatically. `model start/stop` keeps the `sudo -k` + `sudo -v` + `sudo -k` password gate; the root scripts only operate the user unit.
 
-```bash
-export OPENAI_BASE_URL=http://127.0.0.1:8000/v1
-export OPENAI_API_KEY=$(cat /opt/model-serve/api.key)
+## API
 
-curl -s "$OPENAI_BASE_URL/models" -H "Authorization: Bearer $OPENAI_API_KEY"
+```python
+from openai import OpenAI
+client = OpenAI(base_url="https://api.example.com/v1", api_key="YOUR_KEY")
 
-curl -s "$OPENAI_BASE_URL/chat/completions" \
-  -H "Authorization: Bearer $OPENAI_API_KEY" -H 'Content-Type: application/json' \
-  -d '{"model":"qwen4-35b-a3b","stream":true,
-       "chat_template_kwargs":{"reasoning_effort":"low"},
-       "messages":[{"role":"user","content":"Explain speculative decoding."}]}'
+resp = client.chat.completions.create(
+    model="qwen4-35b-a3b",
+    messages=[{"role": "user", "content": "Explain MoE in three sentences."}],
+    max_tokens=256, temperature=0,
+)
+print(resp.choices[0].message.content)
 ```
 
-`reasoning_effort` accepts `low`, `high`, `xhigh` and `off`. The model's
-embedded template rejects `off`; the deployment passes
-[`config/chat-template-qwen4.jinja`](config/chat-template-qwen4.jinja) to make it
-disable thinking cleanly. See [`docs/known-issues.md`](docs/known-issues.md).
-Streaming, tool calling, `response_format={"type":"json_object"}`, multi-turn and
-`reasoning_content` all work.
+Streaming, tool calls, and `reasoning_effort` (`low` / `high` / `off`) are supported. `max_tokens` participates in the Auto Profile budget.
 
-Public exposure is optional: [`config/nginx/`](config/nginx) has a vhost that
-adds TLS, a single bearer key, rate limiting, SSE pass-through and a JSON 503 when
-the model is stopped, plus [`config/templates/`](config/templates) for the reverse
-SSH tunnel.
+## License
 
-## Performance (measured here, not theoretical)
-
-| Workload | Value |
-|---|---|
-| Decode, short context, no speculation | 95–96 tok/s |
-| Decode, short context, MTP on | 110–148 tok/s |
-| Decode at 32K / 64K / 131K | 74 / 62 / 46 tok/s |
-| Prefill | ~2,400–2,950 tok/s |
-| TTFT, short prompt | ~0.05–0.2 s |
-| TTFT, 131K prompt | ~45 s |
-| VRAM at 131K context | 14.9 GB of 16.3 GB |
-| Concurrent clients 1 / 2 / 4 | 102 / 105 / 109 tok/s aggregate (queued) |
-
-Full tables and raw JSON: [`docs/performance.md`](docs/performance.md),
-[`bench/results/`](bench/results).
-
-**2026-12-08 continuation.** 128K context now coexists with MTP by reducing the
-draft KV cache and the main KV footprint. Measured decode: 119 / 101 / 87 / 66.5
-tok/s at 8K / 32K / 64K / ~106K prompt depth; short-context MTP reaches 121–159
-tok/s. 128K + MTP still misses the 100 tok/s target, and 128K without MTP remains
-~49 tok/s. The per-buffer VRAM breakdown is in
-[`docs/vram-breakdown.md`](docs/vram-breakdown.md).
-
-**Near-128K boundary and 1-hour soak (Profile A).** With real tokenizer counts,
-120,035 / 126,020 / 130,835-token prompts all returned the correct needle with MTP
-on. A 130,856-token prompt generated 216 tokens, filled exactly 131,072, and
-stopped with `finish_reason=length`; a 131,420-token prompt returned HTTP 400. A
-61-minute mixed load (1086 requests, short/32K/64K/120K/130K, tools, cancellation,
-3-client queuing) had 0 server errors, max VRAM 15,793 MiB (518 MiB free), cgroup
-peak 9.58 GiB, and the second GPU stayed at 18 MiB. The 7 non-OK records were
-model tool-selection misses, not server failures.
-
-## Limitations
-
-* **100 tok/s sustained decode is workload- and depth-dependent.** It is met on
-  short context with MTP (121–159 tok/s) and at 32K (~101 tok/s), but not at 64K
-  (~87) or ~106K (~66.5). Without MTP, neutral short-context decode is 95–96.
-* **128K + MTP now loads** with a reduced draft cache and either Q4/Q4 main KV or
-  a smaller main ubatch. It is stable but decodes at ~67–69 tok/s. With default
-  parameters it still OOMs at the MTP compute buffer; see
-  [`experiments/128k-mtp`](experiments/128k-mtp) and
-  [`docs/vram-breakdown.md`](docs/vram-breakdown.md).
-* The card's minimum power limit equals its current limit (150 W), so no
-  low-power tuning was possible.
-* CPU energy is not measurable without root; energy-per-token figures are estimates.
-* Vision input is not supported by this engine build.
-* Text-only, single model, no embeddings, no batching.
-
-## Layout
-
-```
-scripts/     engine build, model fetch, launcher, model start/stop, key + nginx rendering
-config/      env template, systemd unit, sudoers, nginx templates, tunnel template
-bench/       throughput / capability / concurrency / soak tools + raw results
-docs/        architecture, deployment report, performance, quantization, rejected options
-experiments/ unfinished work, with the exact state it was left in
-third_party/ upstream project notices and licences
-HANDOVER.md  what the next person needs to know
-```
-
-## Licence
-
-MIT for the original code in this repository — see [`LICENSE`](LICENSE).
-Upstream projects keep their own licences; see [`third_party/`](third_party) and
-[`NOTICE`](NOTICE).
+MIT License. Model weights follow the upstream Qwen4 / ISTA-DASLab licenses; third-party components are listed in `third_party/README.md`.

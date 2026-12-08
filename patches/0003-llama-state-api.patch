@@ -1,0 +1,18 @@
+--- /data/qwen4-deploy/patches/llama.h.orig	2026-12-08 18:44:53.207334895 +0800
++++ /data/qwen4-deploy/llama3/include/llama.h	2026-12-08 18:44:55.934440289 +0800
+@@ -923,6 +923,15 @@
+                           size_t   n_token_capacity,
+                           size_t * n_token_count_out);
+ 
++    // restore a sequence state from a memory buffer saved by llama_state_seq_get_data_ext
++    LLAMA_API size_t llama_state_seq_load_data(struct llama_context * ctx, const uint8_t * data, size_t n_data, llama_seq_id dest_seq_id);
++
++    // number of tokens currently held by the context, and its batch size
++    LLAMA_API uint64_t llama_get_ctx_size(struct llama_context * ctx, size_t * n_tokens);
++
++    // reset the context performance counters for the next request
++    LLAMA_API void llama_reset_timings(struct llama_context * ctx);
++
+ #define LLAMA_STATE_SEQ_FLAGS_NONE 0
+ 
+ // for backwards-compat

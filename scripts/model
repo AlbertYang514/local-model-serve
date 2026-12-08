@@ -1,29 +1,98 @@
 #!/usr/bin/env bash
-# ~/.local/bin/model — user-facing wrapper: `model start` / `model stop`.
+# ~/.local/bin/model — user-facing lifecycle wrapper.
 #
-# Every invocation asks for the login password. sudo caches credentials for
-# ~15 minutes by default, which would silently turn this into a passwordless
-# command, so the cache is cleared both before and after the check.
+#   model start [1m|128k]   start (optionally switching profile first)
+#   model stop              stop
+#   model use 1m|128k       switch the profile for the next start
+#   model status            show profile, unit state and runtime.status
+#
+# Every start/stop invocation asks for the login password. sudo caches
+# credentials for ~15 minutes by default, which would silently turn this into a
+# passwordless command, so the cache is cleared both before and after the check.
 #
 # The real work lives in root-owned /usr/local/sbin/model-start|model-stop.
 set -uo pipefail
 
+ENV_FILE="${MODEL_SERVE_ENV:-$HOME/apps/qwen-api/model-serve.env}"
+PROFILE_FILE="${MODEL_SERVE_PROFILE_FILE:-}"
+if [ -r "$ENV_FILE" ]; then
+  # shellcheck disable=SC1090
+  . "$ENV_FILE"
+fi
+PROFILE_FILE="${PROFILE_FILE:-${SERVE_HOME:-$HOME/apps/qwen-api}/profile}"
+SERVICE_UNIT="${SERVICE_UNIT:-local-model-serve}"
+
+usage() {
+  echo "usage: model start [1m|128k] | model stop | model use 1m|128k | model status" >&2
+  exit 2
+}
+
+valid_profile() {
+  case "${1:-}" in
+    1m|128k) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+write_profile() {
+  local p="$1"
+  valid_profile "$p" || { echo "invalid profile: $p" >&2; return 1; }
+  mkdir -p "$(dirname "$PROFILE_FILE")"
+  printf "%s\n" "$p" > "$PROFILE_FILE"
+  echo "profile=$p"
+}
+
+current_profile() {
+  local p
+  p="$(tr -d "[:space:]" < "$PROFILE_FILE" 2>/dev/null || true)"
+  echo "${p:-1m}"
+}
+
 case "${1:-}" in
-  start) CMD=/usr/local/sbin/model-start ;;
-  stop)  CMD=/usr/local/sbin/model-stop  ;;
-  *)     echo "usage: model start | model stop" >&2; exit 2 ;;
+  start)
+    if [ -n "${2:-}" ]; then
+      valid_profile "$2" || usage
+      write_profile "$2" || exit 1
+    fi
+    CMD=/usr/local/sbin/model-start
+    ;;
+  stop)
+    CMD=/usr/local/sbin/model-stop
+    ;;
+  use)
+    [ -n "${2:-}" ] || usage
+    valid_profile "$2" || usage
+    write_profile "$2" || exit 1
+    if systemctl --user is-active --quiet "$SERVICE_UNIT" 2>/dev/null; then
+      echo "note: $SERVICE_UNIT is running; run model stop && model start to apply" >&2
+    fi
+    exit 0
+    ;;
+  status)
+    echo "profile : $(current_profile)"
+    echo "unit    : $SERVICE_UNIT ($(systemctl --user is-active "$SERVICE_UNIT" 2>/dev/null || echo unknown))"
+    STATUS_FILE="${MODEL_SERVE_STATUS_FILE:-${SERVE_HOME:-$HOME/apps/qwen-api}/runtime.status}"
+    if [ -r "$STATUS_FILE" ]; then
+      echo "runtime :"
+      sed "s/^/  /" "$STATUS_FILE"
+    fi
+    exit 0
+    ;;
+  *)
+    usage
+    ;;
 esac
 
 sudo -k
 if ! sudo -v; then
-  echo "authentication failed, 'model $1' not executed" >&2
+  echo "authentication failed, model $1 not executed" >&2
   exit 1
 fi
 sudo -k
 sudo "$CMD" "${@:2}"
 rc=$?
 
-STATUS_FILE="${MODEL_SERVE_STATUS_FILE:-$HOME/apps/qwen-api/runtime.status}"
+STATUS_FILE="${MODEL_SERVE_STATUS_FILE:-${SERVE_HOME:-$HOME/apps/qwen-api}/runtime.status}"
 if [ "$1" = "start" ] && [ "$rc" -eq 0 ] && [ -r "$STATUS_FILE" ]; then
   echo "runtime  :"
   sed "s/^/  /" "$STATUS_FILE"

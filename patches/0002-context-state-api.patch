@@ -1,0 +1,47 @@
+--- /data/qwen4-deploy/patches/llama-context.cpp.orig	2026-12-08 18:44:53.205392071 +0800
++++ /data/qwen4-deploy/llama3/src/llama-context.cpp	2026-12-08 18:46:36.063956087 +0800
+@@ -5102,6 +5102,19 @@
+     }
+ }
+ 
++size_t llama_state_seq_load_data(llama_context * ctx, const uint8_t * data, size_t n_data, llama_seq_id dest_seq_id) {
++    ctx->synchronize();
++
++    try {
++        llama_io_read_host io(data, n_data);
++        ctx->state_seq_read_data(io, dest_seq_id, LLAMA_STATE_SEQ_FLAGS_NONE);
++        return io.n_bytes();
++    } catch (const std::exception & err) {
++        LLAMA_LOG_ERROR("%s: error loading sequence state data: %s\n", __func__, err.what());
++        return 0;
++    }
++}
++
+ size_t llama_state_seq_load_file(llama_context * ctx, const char * filepath, llama_seq_id dest_seq_id, llama_token * tokens_out, size_t n_token_capacity, size_t * n_token_count_out) {
+     ctx->synchronize();
+ 
+@@ -5180,6 +5193,24 @@
+     LLAMA_LOG_INFO("%s:   graph reallocs = %10d    / %5d        (same size) / (changed size)\n", __func__, data.n_reallocs_same, data.n_reallocs_diff);
+ }
+ 
++uint64_t llama_get_ctx_size(struct llama_context * ctx, size_t * n_tokens) {
++    if (!ctx) {
++        return 0;
++    }
++    if (n_tokens) {
++        const auto * mem = ctx->get_memory();
++        const llama_pos p = mem ? mem->seq_pos_max(0) : -1;
++        *n_tokens = p >= 0 ? (size_t) p + 1 : 0;
++    }
++    return ctx->get_cparams().n_batch;
++}
++
++void llama_reset_timings(struct llama_context * ctx) {
++    if (ctx) {
++        ctx->perf_reset();
++    }
++}
++
+ void llama_perf_context_reset(llama_context * ctx) {
+     ctx->perf_reset();
+ }

@@ -61,3 +61,32 @@ ignored when current free VRAM is below `used + GPU_CACHE_HEADROOM_MIB`.
 * `local-model-serve.service` (user) — the only thing `model start` enables
 * reverse tunnel unit (system) — started at boot, untouched by the model commands
 * nginx (system) — config reload only, never restarted by the model commands
+
+## Auto Profile (2026-12-08, current production)
+
+Production runs the auto supervisor on `127.0.0.1:8000`; the default child is
+128K, with a 1M child on demand. The client sees `n_ctx=1048576`. The threshold is
+`input_tokens + max_tokens × n`; above 131072 the supervisor switches to 1M, and a
+short request after a 5 s dwell switches back. Requests are serialised; only one
+child is resident.
+
+State handover uses tmpfs (`handover.bin`, 4 GiB cap, 30 min TTL) through the
+upstream slot save/restore endpoints. The slot file includes main KV, QSA indexer,
+Gated DeltaNet recurrent state, MTP draft KV, speculative state, and the upstream
+context checkpoints (PR #26004). Restored prefixes recompute only the new tokens;
+an oversized or non-matching state falls back to a full prefill. A Gated DeltaNet
+state is never truncated.
+
+Same 4K prompt, temperature 0, one RTX 5060 Ti:
+
+| Scenario | cache_n | prompt_n | switch | snapshot |
+|---|---:|---:|---:|---:|
+| Same profile continuation | 5,664 | 20 | — | — |
+| 128K → 1M | 5,678 | 19 | 1.87 s | 331 MB |
+| 1M → 128K | 5,664 | 19 | 2.54 s | 331 MB |
+
+1M short-context decode (512 tokens): Chinese 36.5, English 40.0, code 49.4,
+JSON 44.9 tok/s. The 128K profile remains the short-context choice at 121–159 tok/s.
+A cancelled generation can leave a tail the client never received; the engine then
+uses the checkpoint fallback or a full prefill. This is a known performance limit,
+not a correctness issue.
