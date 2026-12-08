@@ -1,0 +1,47 @@
+[
+ {
+  "section": "queue",
+  "check": "4_concurrent_accepted",
+  "n": 4,
+  "wall_s": 15.4,
+  "per_client": {
+   "1": {
+    "chunks": 398,
+    "ttft": 0.683,
+    "tps": 144.29
+   },
+   "0": {
+    "chunks": 393,
+    "ttft": 3.53,
+    "tps": 134.03
+   },
+   "2": {
+    "chunks": 396,
+    "ttft": 6.547,
+    "tps": 135.09
+   },
+   "3": {
+    "chunks": 400,
+    "ttft": 9.562,
+    "tps": 139.15
+   }
+  },
+  "fifth_state": "queued",
+  "fifth_result": {
+   "chunks": 400,
+   "ttft": 9.523,
+   "decode_tps": 140.25,
+   "total_s": 12.37,
+   "finish": "length",
+   "usage": null
+  },
+  "ok": true
+ },
+ {
+  "section": "queue",
+  "check": "cancel_then_serve",
+  "cancelled_after_chunks": 26,
+  "followup_chunks": 39,
+  "ok": true
+ }
+]

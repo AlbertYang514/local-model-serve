@@ -193,3 +193,47 @@ The nginx side has its own backup directory from before the change; restore it a
   directory outside this repo. The two useful ones are the production binary
   (`aace1f59`) and an experimental `q8_0-q4_0` FA build (+~1% at 128K, not
   deployed).
+
+---
+
+## 11. Final production acceptance (2026-12-08, owner-guided)
+
+Full record: `docs/acceptance-2026-12-08.md`, raw data in
+`bench/results/acceptance-*.json`.
+
+**Accepted as production: Profile A**, started and stopped by the owner through
+the password-gated `model start` / `model stop`. Nothing in the configuration was
+changed during acceptance.
+
+Verified against the public endpoint with the production key:
+
+* runtime state: `ctx=131072`, `mtp=on`, `kv=q8_0/q4_0`, draft KV `q8_0/q8_0`,
+  draft ubatch 64, patched chat template loaded
+* stale `ctx.probe` was fingerprint-invalidated and the context re-probed to
+  131072 (15,543 MiB)
+* auth: key 200, no key 404, wrong key 404
+* streaming: 89 chunks, TTFT 0.51 s, 118 tok/s, `finish_reason=stop`
+* `reasoning_effort` `high` **and** `off` both HTTP 200 (template fix confirmed)
+* tool calling: two parallel `get_weather` calls
+* near-128K: 111,162 and **123,504** prompt tokens both recalled correctly
+* 4 concurrent requests serialised as designed (TTFT 0.7/3.5/6.5/9.6 s)
+* client cancellation released the slot; next request served normally
+* stop: port released, 18 MiB on both GPUs, `runtime.status` removed,
+  public API returns **503 JSON**, no-key still 404, static site 200, tunnel active
+
+**One requirement not met, engine-limited:** a 5th concurrent request is **queued,
+not rejected**. llama.cpp has no queue-length limit and no 429/503 rejection path
+(`tools/server/server-queue.h` holds only two FIFOs; `--parallel` bounds
+concurrency, not queue depth). A request is therefore only refused when its
+prompt does not fit the context. Practical consequence: while the single slot
+runs a 123K-token prompt (~57 s), everything arrives into a queue and waits up to
+that long. If a hard rejection is later required, the options are an nginx
+`limit_conn` at the public edge or a patch to `server-queue.h` returning 429 —
+neither was applied, since both change the reviewed surface.
+
+**Cosmetic, unfixed:** after a successful start the `runtime :` block printed by
+`~/.local/bin/model` came out empty in one transcript while `runtime.status` was
+correct and its replay prints fine. No functionality depends on it.
+
+**Still open (unchanged):** 100 tok/s at 64K/128K, power sweep (hardware minimum
+150 W), CPU energy metering, vision input, re-authentication of `gh` on the host.

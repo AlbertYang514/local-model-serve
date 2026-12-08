@@ -1,0 +1,66 @@
+[
+ {
+  "section": "auth",
+  "check": "models_with_key",
+  "status": 200,
+  "ids": [
+   "qwen4-35b-a3b"
+  ],
+  "ok": true
+ },
+ {
+  "section": "auth",
+  "check": "no_key",
+  "status": 404,
+  "ok": true
+ },
+ {
+  "section": "auth",
+  "check": "wrong_key",
+  "status": 404,
+  "ok": true
+ },
+ {
+  "section": "stream",
+  "check": "sse_default",
+  "chunks": 89,
+  "ttft": 0.511,
+  "decode_tps": 118.32,
+  "total_s": 1.26,
+  "finish": "stop",
+  "usage": null,
+  "ok": true
+ },
+ {
+  "section": "stream",
+  "check": "sse_effort_high",
+  "chunks": 13,
+  "ttft": 0.288,
+  "decode_tps": 150.54,
+  "total_s": 0.38,
+  "finish": "stop",
+  "usage": null,
+  "ok": true
+ },
+ {
+  "section": "stream",
+  "check": "sse_effort_off",
+  "chunks": 3,
+  "ttft": 0.286,
+  "decode_tps": 115.11,
+  "total_s": 0.32,
+  "finish": "stop",
+  "usage": null,
+  "ok": true
+ },
+ {
+  "section": "stream",
+  "check": "tool_calls",
+  "n_calls": 2,
+  "names": [
+   "get_weather",
+   "get_weather"
+  ],
+  "ok": true
+ }
+]
